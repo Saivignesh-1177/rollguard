@@ -113,7 +113,7 @@ real fix is moving release line, which SUTURE deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` | `Ran 56 tests` ... `OK` | 28.9 s |
+| `python -m unittest` (rerun 2026-12-08 after the `pyproject.toml` reader landed) | `Ran 61 tests` ... `OK` | 3.8 s |
 | `python -m suture scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m suture plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m suture apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -247,7 +247,7 @@ Useful flags: `--fail-on P1` (exit 1 for CI gates), `--no-git` (copy mode),
 python -m unittest -v
 ```
 
-56 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+61 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses
