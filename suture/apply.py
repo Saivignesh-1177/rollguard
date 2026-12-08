@@ -3,7 +3,8 @@
 Workspace modes:
   git   the project is inside a git repo with no uncommitted changes under
         it: `git worktree add -b suture/remediate-<stamp>`; every verified
-        group becomes one commit on that branch, a failed group is reset.
+        group becomes one commit on that branch, a failed group is rolled
+        back from file snapshots (no `git reset`).
   copy  anything else: the project is copied to a temp directory and failed
         groups are rolled back from in-memory file snapshots.
 

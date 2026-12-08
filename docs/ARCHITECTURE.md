@@ -37,7 +37,7 @@ flowchart LR
     C --> P
     P --> PL --> W --> V
     V -- pass: commit --> W
-    V -- fail: reset, try fallback --> W
+    V -- fail: restore snapshot, try fallback --> W
     V --> E
     P --> E
     O -.-> N
@@ -61,7 +61,7 @@ flowchart LR
 | `suture/prioritize.py` | Score: severity up to 40, exploitation up to 35, reachability up to 15, exposure 10, halved with no import path. One sentence per component. |
 | `suture/scan.py` | Glue for inventory, images, OSV, reachability, intel and scoring. |
 | `suture/plan.py` | Lowest version no advisory covers, filtered by constraints and other pins' `requires_dist`; low-risk and risky groups; coupled majors; same-major fallbacks; base image tags in the same line and variant; npm `overrides` second pass; unified diffs. |
-| `suture/apply.py` | Workspace (git worktree on `suture/remediate-<stamp>`, or a temp copy), baseline check, one group at a time, commit on pass, reset and reinstall on failure, then the fallback. `--write` copies verified changes back. |
+| `suture/apply.py` | Workspace (git worktree on `suture/remediate-<stamp>`, or a temp copy), baseline check, one group at a time, commit on pass, restore the touched files from a snapshot and reinstall on failure, then the fallback. `--write` copies verified changes back. |
 | `suture/verify.py` | Install, the project's tests, Docker build and HTTP smoke check, behaviour probe diff. Each step returns timing and an output tail for the evidence. |
 | `suture/vex.py` | OpenVEX v0.2.0 statements: `not_affected`, `fixed`, `affected`. |
 | `suture/report.py` | `report.md` for a pull request and `evidence.json` for auditors. |
