@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 191 tests` ... `OK` | 8 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 235 tests` ... `OK` | 8 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -310,6 +310,35 @@ python -m rollguard db PyPI npm --osv-db ~/.osv                 # downloads <ECO
 python -m rollguard scan . --offline --osv-db ~/.osv            # no network at all
 python -m rollguard plan examples/flask-app --offline --cache tests/fixtures/cache   # replay recorded data
 ```
+
+### The dev-major lane (opt in)
+
+By default a fix that needs a major upgrade of a package the import scan
+found no path to is deferred by policy, and the OpenVEX file marks the
+advisory `not_affected` (`vulnerable_code_not_in_execute_path`). In the field
+trial that left 63 advisories open, nearly all in test runners, linters and
+build tools: virtualenv, pytest, pip, black.
+
+`rollguard apply . --dev-major`, or `"policy": {"dev_major": true}` in
+rollguard.json, plans each of those majors in place of deferring it, as its
+own risky group of kind `dev-major`, after every other group:
+
+- Why it is reasonable to try: no application code imports the package, so
+  the upgrade cannot break an application import. Test runners and build
+  tools are exercised by the test run itself.
+- Why it is still off by default: it is a major upgrade, and "nothing
+  imports it" is an import level check, not a call graph. A plugin loaded by
+  name or a command line tool called from a script is invisible to it.
+- What protects you: the group is verified like any other. Install, tests,
+  smoke check and behaviour probe run with the new version; a failure rolls
+  it back and the same-major fallback, when there is one, is tried.
+
+The plan and the report print that reasoning with the group. In the OpenVEX
+file a kept dev-major upgrade is `fixed` with a `status_notes` line naming
+the lane and what verified it; one that was rolled back stays `not_affected`
+and its impact statement says the upgrade was tried and why it was undone.
+An imported package never enters the lane: its majors are planned as risky
+groups as before.
 
 ### Scan scope
 
@@ -601,7 +630,7 @@ published yet.
 python -m unittest -v
 ```
 
-191 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+235 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses

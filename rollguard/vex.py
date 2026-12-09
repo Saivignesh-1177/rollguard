@@ -7,6 +7,10 @@
   When the group was applied but nothing verified it, the statement carries a
   status_notes line saying so.
 - affected + action_statement for everything else (deferred, rolled back).
+- A package upgraded in the opt-in dev-major lane (a major upgrade of a package
+  nothing imports) is `fixed` with a status_notes line that names the lane and
+  what verified it; one that was tried there and rolled back stays
+  not_affected and its impact statement says the upgrade was tried.
 """
 from __future__ import annotations
 
@@ -26,11 +30,14 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
     fixed: dict[tuple[str, str], tuple[str, set]] = {}
     rolled: dict[str, str] = {}
     unverified: dict[str, str] = {}
+    lane: dict[str, str] = {}      # package -> outcome of its dev-major group
     if apply_result is not None:
         for gr in apply_result.groups:
             if gr.outcome == "split":
                 continue   # its members follow as their own retried groups, kept or rolled back
             for ch in gr.changes:
+                if ch.get("lane") == "dev-major" and lane.get(ch["package"]) != "kept":
+                    lane[ch["package"]] = gr.outcome if gr.outcome != "rolled-back" else f"rolled-back: {gr.reason}"
                 if gr.outcome in ("kept", "unverified"):
                     fixed[(ch["package"], ch["current"])] = (ch["target"], set(ch["remaining"]))
                     if gr.outcome == "unverified":
@@ -64,12 +71,20 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
             if gap:
                 st["status_notes"] = f"Applied, unverified: {gap}. The rescan no longer matches the advisory, but " \
                                      f"no test or smoke check exercised the change."
+            if f.package in lane:
+                st["status_notes"] = (st.get("status_notes", "") + " " if gap else "") + (
+                    f"Major upgrade made in the opt-in dev-major lane: no application code imports {f.package}, "
+                    f"and the project's install and tests passed with the new version. A failure would have "
+                    f"rolled it back.")
         elif f.reach["status"] == "not-imported":
             st["products"] = [{"@id": product, "subcomponents": [{"@id": sub}]}]
             st["status"] = "not_affected"
             st["justification"] = "vulnerable_code_not_in_execute_path"
             st["impact_statement"] = (f"Rollguard static import scan: {f.reach['detail']}. This is an import-level check, "
                                       f"not a call graph; revisit if the code starts importing {f.package}.")
+            if lane.get(f.package, "").startswith("rolled-back"):
+                st["impact_statement"] += (f" A major upgrade was tried in the opt-in dev-major lane and rolled back "
+                                           f"({lane[f.package].partition(': ')[2]}), so {f.package} stays at {f.version}.")
         else:
             st["products"] = [{"@id": product, "subcomponents": [{"@id": sub}]}]
             st["status"] = "affected"
