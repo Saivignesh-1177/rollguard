@@ -162,24 +162,24 @@ def markdown(ev: dict) -> str:
         for d in ev["plan"]["deferred"]:
             L.append(f"| {d['package']} | {d['version']} | {len(d['findings'])} | {_md_escape(d['reason'])} |")
         L.append("")
-    partial = [(g, c) for g in (ev.get("apply") or {}).get("groups", []) if g["outcome"] in ("kept", "unverified")
-               for c in g["changes"] if c.get("remaining")]
-    if partial:
-        L += ["## Partial fixes", "", "These upgrades were kept but do not clear every advisory of their package. "
-              "The advisories named here are still open and are listed again below.", "",
-              "| package | now at | still open | next version that clears them | why it was not chosen |", "|---|---|---|---|---|"]
-        for g, c in partial:
-            p = c.get("partial") or {}
-            L.append(f"| {c['package']} | {c['target']} (from {c['current']}, {g['group']}) | {', '.join(c['remaining'])} | "
-                     f"{p.get('next_version') or 'none published'} {('(' + p['bump'] + ')') if p.get('bump') else ''} | "
-                     f"{_md_escape(p.get('why_not', ''))} |")
-        L.append("")
     if ev.get("residual_findings") is not None:
         L += ["## Still open after remediation", ""]
         if not ev["residual_findings"]:
             L.append("None.")
         for f in ev["residual_findings"]:
             L.append(f"- {f['priority']} {f['id']} {f['package']} {f['version']} (reach: {f['reach']['status']})")
+        L.append("")
+    partial = [(g, c) for g in (ev.get("apply") or {}).get("groups", []) if g["outcome"] in ("kept", "unverified")
+               for c in g["changes"] if c.get("remaining")]
+    if partial:
+        L += ["## Partial fixes", "", "These upgrades were kept but do not clear every advisory of their package. "
+              "The advisories named here are still open and are in the list above.", "",
+              "| package | now at | still open | next version that clears them | why it was not chosen |", "|---|---|---|---|---|"]
+        for g, c in partial:
+            p = c.get("partial") or {}
+            L.append(f"| {c['package']} | {c['target']} (from {c['current']}, {g['group']}) | {', '.join(c['remaining'])} | "
+                     f"{p.get('next_version') or 'none published'} {('(' + p['bump'] + ')') if p.get('bump') else ''} | "
+                     f"{_md_escape(p.get('why_not', ''))} |")
         L.append("")
     left_out = (ev.get("scan_scope") or {}).get("excluded") or {}
     L += ["## Scan scope", ""]

@@ -451,16 +451,6 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             specs.append(decl["spec"])
             notes_c.append(f"{decl['source']}:{decl['line']} declares {name}{decl['spec']}, and {source} is generated from it")
         pick = choose_target(eco, name, ver, recs, published, specs)
-        if lock == "poetry.lock" and pick["full"] and versions.bump_kind(eco, ver, pick["full"]) == "major":
-            # `poetry update` stays inside the constraint pyproject.toml declares, and a major is outside a caret
-            # constraint: only the best version in the current major line can be reached without editing it
-            if not pick["fallback"]:
-                plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
-                                      "reason": f"locked in {source} ({origin}); the fix needs a major upgrade to "
-                                                f"{pick['full']}, which `poetry update` does not make: raise the "
-                                                f"constraint in pyproject.toml, then run `poetry update {name}`"})
-                continue
-            pick = {**pick, "full": None}
         if not pick["full"] and not pick["fallback"]:
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
                                   "reason": "no released version clears these advisories within the constraints"
@@ -477,6 +467,16 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
                           also=list(c.also_declared), mode="lock" if lock else "pin",
                           relock=[source] if lock else [])
 
+        if lock == "poetry.lock" and pick["full"] and versions.bump_kind(eco, ver, pick["full"]) == "major":
+            # `poetry update` stays inside the constraint pyproject.toml declares, and a major is outside a caret
+            # constraint: only the best version in the current major line can be reached without editing it
+            if not pick["fallback"]:
+                plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
+                                      "reason": f"locked in {source} ({origin}); the fix needs a major upgrade to "
+                                                f"{pick['full']}, which `poetry update` does not make: raise the "
+                                                f"constraint in pyproject.toml, then run `poetry update {name}`"})
+                continue
+            pick = {**pick, "full": None}
         if lock == "uv.lock" and not uv_available():
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
                                   "reason": f"locked in {source} ({origin}); the fix is `uv lock --upgrade-package "
