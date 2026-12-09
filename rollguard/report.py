@@ -53,7 +53,8 @@ def evidence(scan, the_plan=None, applied=None, residual=None, offline=False) ->
         "summary": summarize(scan, the_plan, applied, residual),
         "notes": scan.notes,
         "images": scan.images,
-        "scan_scope": {"excluded": getattr(scan, "excluded", {}), "settings": scan.config.get("scan", {})},
+        "scan_scope": {"excluded": getattr(scan, "excluded", {}), "settings": scan.config.get("scan", {}),
+                       "excluded_advisories": getattr(scan, "excluded_advisories", {})},
         "findings": [f.to_dict() for f in scan.findings],
         "plan": the_plan.to_dict() if the_plan else None,
         "apply": asdict(applied) if applied else None,
@@ -171,8 +172,15 @@ def markdown(ev: dict) -> str:
     if left_out:
         L += ["Manifests in these directories were not scanned. They are counted in no number above. "
               "Scan one with `--include <directory>` or `scan.include` in rollguard.json, or all of them with "
-              "`--no-default-excludes`.", "", "| directory | manifest files left out |", "|---|---|"]
-        L += [f"| `{_md_escape(d)}/` | {', '.join(f'`{_md_escape(f)}`' for f in files[:8])}"
+              "`--no-default-excludes`.", ""]
+        counts = (ev.get("scan_scope") or {}).get("excluded_advisories") or {}
+        if counts:
+            L += [f"These directories hold {sum(counts.values())} advisories that the headline number of "
+                  f"{s['findings']} findings does not include. Nothing in them was planned, changed or fixed.", ""]
+        else:
+            L += ["The advisories in them were not counted.", ""]
+        L += ["| directory | advisories not counted above | manifest files left out |", "|---|---|---|"]
+        L += [f"| `{_md_escape(d)}/` | {counts.get(d, 'not counted')} | {', '.join(f'`{_md_escape(f)}`' for f in files[:8])}"
               f"{f' and {len(files) - 8} more' if len(files) > 8 else ''} |" for d, files in sorted(left_out.items())]
     else:
         L.append("Every manifest found below the project root was scanned; no directory was left out.")

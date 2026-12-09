@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 164 tests` ... `OK` | 8 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 177 tests` ... `OK` | 8 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -362,9 +362,10 @@ Passing tests say nothing about a file the tests never read. A Dockerfile is
 exercised only by the container smoke check of that Dockerfile, so with
 `--no-docker`, without docker, or with `"smoke": {"enabled": false}` a base
 image group is applied, unverified. The same holds for a `package.json` that
-apply does not install: it runs npm only for a `package.json` at the root of
-a Node project, so npm `overrides` in a JavaScript app below a Python project
-are applied, unverified. `rollguard plan` says so in advance on a
+is not at the root of a Node project (a JavaScript app below a Python
+project): npm regenerates its lock, but unless a test command is configured
+for that sub-project its changes are applied, unverified (see "npm
+sub-projects" below). `rollguard plan` says so in advance on a
 `verification:` line. An unverified group is committed on the remediation
 branch with `[applied, unverified]` in the subject and appears in the report
 with its diff, but `--write` does not copy it into your tree, and OpenVEX
@@ -449,6 +450,48 @@ finding is one advisory on one package in one file, so the same advisory in
 `requirements.txt` and `uv.lock` is two findings and fixing one of them counts
 as one.
 
+### npm sub-projects
+
+A `package.json` with a `package-lock.json` that is not at the root of a Node
+project is a sub-project: a frontend below a Python backend, a second package
+in a Node repository. Each one is planned on its own (direct bumps per lock,
+and one `overrides` group per lock for transitive packages), and when a group
+edits its `package.json` apply now does what was missing in the field trial,
+where 243 advisories stayed open because the lock was never regenerated:
+
+1. `npm install --package-lock-only --ignore-scripts --no-audit --no-fund`
+   runs in the sub-project directory. It rewrites the lock from the edited
+   `package.json`, creates no `node_modules` and runs no lifecycle script. The
+   only network access is npm reading package metadata from the registry the
+   project's own npm configuration names.
+2. The new lock must hold what the plan asked for. If npm left a package at
+   the old version, or npm is not installed, the group is rolled back, so a
+   `package.json` never ends up disagreeing with its lock.
+3. If rollguard.json configures a command for the directory, the sub-project
+   is installed with `npm ci --ignore-scripts` and the command runs there:
+
+   ```json
+   {"subprojects": {"frontend": {"test_command": ["{npm}", "test"]}}}
+   ```
+
+   Pass and the group is kept; fail and `package.json` and the lock are both
+   restored. `"install": false` skips the `npm ci`. Without a command the
+   group is applied, unverified: the lock is consistent and the rescan sees
+   the fix, but nothing exercised it, so `--write` does not copy it.
+
+Install scripts are never run for a sub-project. The test command you
+configure is your project's code and runs like the root test command does.
+Only npm locks are handled; pnpm and yarn lock files are not read.
+
+The default scan scope still applies: a sub-project under `examples/`,
+`vendor/` and the like is left out unless you pass `--include <dir>`. So that
+the headline number is not mistaken for the whole tree, a scan now counts the
+advisories in the directories it left out (inventory and OSV matching only,
+nothing is scored or planned) and the report's "Scan scope" section shows
+them per directory: "These directories hold 243 advisories that the headline
+number of 37 findings does not include". `"scan": {"count_excluded": false}`
+skips that count.
+
 ## Use it in CI
 
 Rollguard is also a composite GitHub Action (`action.yml` in this repository).
@@ -530,7 +573,7 @@ published yet.
 python -m unittest -v
 ```
 
-164 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+177 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses
