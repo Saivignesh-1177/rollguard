@@ -1,0 +1,26 @@
+Rollguard
+Copyright 2026 the Rollguard authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party data
+
+The test fixtures in tests/fixtures/cache/http are cached responses recorded from
+public services. They are included only so the tests can run offline. They are not
+covered by this repository's Apache-2.0 grant; each stays under its source's terms:
+
+- OSV (https://osv.dev, api.osv.dev): vulnerability records aggregated from several
+  databases, each under its own licence as listed at
+  https://google.github.io/osv.dev/data/. Records from the GitHub Advisory Database
+  (https://github.com/github/advisory-database) and the PyPA Advisory Database
+  (https://github.com/pypa/advisory-database) are licensed under CC-BY-4.0.
+- FIRST EPSS (https://www.first.org/epss/): Exploit Prediction Scoring System data,
+  used under FIRST's EPSS usage terms, which ask for attribution to FIRST.
+- CISA Known Exploited Vulnerabilities catalog (https://www.cisa.gov/known-exploited-vulnerabilities-catalog),
+  published by the U.S. Cybersecurity and Infrastructure Security Agency.
+- PyPI JSON API (https://pypi.org), the npm registry (https://registry.npmjs.org),
+  Docker Hub (https://hub.docker.com) and endoflife.date (https://endoflife.date, MIT):
+  package and image metadata.
+
+Advisory records can name the researchers who reported them. Those names and any
+contact details belong to the original records and are kept unchanged.
