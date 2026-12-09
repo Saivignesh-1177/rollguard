@@ -1,6 +1,6 @@
 # Pinned on purpose: these are old releases with published advisories.
 flask==2.2.2
-werkzeug==2.2.2
+werkzeug==3.1.9
 jinja2==3.1.2
 requests==2.25.1
 # left over from an auth experiment, nothing imports it any more
