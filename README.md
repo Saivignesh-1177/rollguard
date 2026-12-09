@@ -702,6 +702,18 @@ those projects. `trials/report.py` turns the result artifacts into
 `trials/RESULTS.md`, including Rollguard's own failures. No trial results are
 published yet.
 
+The report breaks the fix rate down by what happened to each advisory: fixed
+(and how many of those came from groups applied without a test exercising
+them), rolled back with the package that failed, deferred by policy, blocked
+by other pins, unsupported ecosystem, no fixed version, partial fix, and
+separately the advisories in example and vendored folders the scan left out.
+Every advisory found is in exactly one category. `python trials/report.py
+render <artifacts> --previous <an earlier RESULTS.md>` adds a before and
+after table against a saved run. A candidate can opt in to what is off by
+default: `include` (directories outside the default scan scope, for example
+an example app with its own `package-lock.json`), `dev_major: true`, `tools:
+uv` and a larger `retries` budget; `trials/candidates.yml` documents each.
+
 ## Tests
 
 ```bash
