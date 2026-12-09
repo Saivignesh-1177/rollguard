@@ -156,6 +156,67 @@ def pypi_requires_specs(f: Fetcher, name: str, version: str) -> dict[str, str]:
     return out
 
 
+_MARKER_CLAUSE = re.compile(
+    r"""^\s*(python_version|python_full_version|sys_platform|platform_system|os_name|implementation_name|"""
+    r"""platform_python_implementation)\s*(==|!=|<=|>=|<|>)\s*["']([^"']+)["']\s*$""")
+
+
+def marker_applies(marker: str) -> bool:
+    """False only when an environment marker surely excludes the interpreter Rollguard runs on.
+
+    apply builds the project's virtual environment from this same interpreter, so a requirement
+    marked for another Python version or platform is not installed there. Understands flat
+    `and`/`or` chains of version and platform clauses; anything else (extras, nested forms it
+    cannot read) counts as applying, which is the cautious answer.
+    """
+    import os
+    import platform
+    import sys
+    env = {"python_version": "%d.%d" % sys.version_info[:2], "python_full_version": platform.python_version(),
+           "sys_platform": sys.platform, "platform_system": platform.system(), "os_name": os.name,
+           "implementation_name": sys.implementation.name, "platform_python_implementation": platform.python_implementation()}
+
+    def clause(text: str) -> bool:
+        m = _MARKER_CLAUSE.match(text.strip())
+        if not m:
+            return True
+        key, op, want = m.groups()
+        have = env[key]
+        if key.startswith("python"):
+            try:
+                a = tuple(int(x) for x in re.findall(r"\d+", have)[:3])
+                b = tuple(int(x) for x in re.findall(r"\d+", want)[:3])
+            except ValueError:
+                return True
+            a = a[:len(b)] if key == "python_version" else a
+        else:
+            a, b = have, want
+            if op not in ("==", "!="):
+                return True
+        return {"==": a == b, "!=": a != b, "<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[op]
+
+    if "(" in marker or ")" in marker:
+        return True     # grouped clauses are not evaluated here
+    return any(all(clause(c) for c in re.split(r"\s+and\s+", part)) for part in re.split(r"\s+or\s+", marker))
+
+
+def pypi_requires_env(f: Fetcher, name: str, version: str) -> dict[str, str]:
+    """Like pypi_requires_specs, minus requirements whose marker excludes this interpreter (see marker_applies)."""
+    try:
+        data = f.json(f"https://pypi.org/pypi/{normalize_pypi(name)}/{quote(version)}/json", shape=_shape_pypi)
+    except _ERR:
+        return {}
+    out: dict[str, str] = {}
+    for req in ((data or {}).get("info", {}).get("requires_dist") or []):
+        head, _, marker = req.partition(";")
+        if "extra ==" in req.replace("extra==", "extra ==") or (marker.strip() and not marker_applies(marker)):
+            continue
+        m = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*\(?([^;)]*)\)?", head)
+        if m:
+            out[normalize_pypi(m.group(1))] = m.group(2).strip()
+    return out
+
+
 EOL_PRODUCTS = {"alpine": "alpine-linux", "python": "python", "node": "nodejs", "debian": "debian",
                 "ubuntu": "ubuntu", "golang": "go", "postgres": "postgresql", "nginx": "nginx", "redis": "redis",
                 "ruby": "ruby", "php": "php", "openjdk": "openjdk", "eclipse-temurin": "eclipse-temurin"}
