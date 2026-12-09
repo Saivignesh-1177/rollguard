@@ -7,6 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from . import __version__, sbom, vex
+from .prioritize import reconcile
 
 NO_EXPLOIT = ("Rollguard is defensive remediation tooling. It contains no exploit code and does not attempt "
               "exploitation; 'reachable' means an import path exists, not that an attack was performed.")
@@ -31,13 +32,11 @@ def summarize(scan, the_plan=None, applied=None, residual=None) -> dict:
         s["apply_seconds"] = applied.seconds
         s["aborted"] = applied.aborted
     if residual is not None:
-        open_keys = {(r.package.lower(), i) for r in residual.findings for i in r.ids}
-        fixed = [f for f in scan.findings if not any((f.package.lower(), i) in open_keys for i in f.ids)]
+        fixed, still, new = reconcile(scan.findings, residual.findings)
         s["findings_fixed"] = len(fixed)
-        s["findings_remaining"] = len(residual.findings)
-        before = {(f.package.lower(), i) for f in scan.findings for i in f.ids}
-        s["new_findings_introduced"] = sum(
-            1 for r in residual.findings if not any((r.package.lower(), i) in before for i in r.ids))
+        s["findings_still_open"] = len(still)
+        s["findings_remaining"] = len(residual.findings)     # still open + new
+        s["new_findings_introduced"] = len(new)
     return s
 
 
@@ -81,7 +80,7 @@ def markdown(ev: dict) -> str:
         L.append(f"| groups rolled back automatically | {s['groups_rolled_back']} |")
     if "findings_fixed" in s:
         L.append(f"| findings fixed (confirmed by rescan) | {s['findings_fixed']} |")
-        L.append(f"| findings remaining | {s['findings_remaining']} |")
+        L.append(f"| findings still open | {s.get('findings_still_open', s['findings_remaining'])} |")
         L.append(f"| new findings introduced by the changes | {s['new_findings_introduced']} |")
     L.append(f"| time | scan {s['scan_seconds']}s" + (f", apply and verify {s['apply_seconds']}s" if "apply_seconds" in s else "") + " |")
     if s.get("aborted"):

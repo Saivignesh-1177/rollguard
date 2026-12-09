@@ -12,6 +12,7 @@ import hashlib
 import json
 
 from . import __version__
+from .prioritize import reconcile
 import time
 import uuid
 
@@ -32,6 +33,8 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
     product = f"pkg:generic/{project}"
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     statements = []
+    # the same pairing the report summary uses, so "fixed" here and "findings fixed" there agree
+    gone_ids = {id(f) for f in reconcile(findings, residual.findings)[0]} if residual is not None else set()
     for f in findings:
         name = f.cves[0] if f.cves else f.id
         vuln = {"name": name, "aliases": [i for i in f.ids if i != name]}
@@ -40,10 +43,9 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
         target, open_ids = fixed.get((f.package, f.version), (None, set()))
         gone = False
         if residual is not None:
-            open_keys = {(r.package.lower(), i) for r in residual.findings for i in r.ids}
-            gone = not any((f.package.lower(), i) in open_keys for i in f.ids)
+            gone = id(f) in gone_ids
             if gone and not target:
-                target = next((c.version for c in residual.components
+                target = next((c.version for c in sorted(residual.components, key=lambda c: c.source != f.source)
                                if c.name == f.package and c.ecosystem == f.ecosystem), None)
         elif target:
             gone = not (open_ids & set(f.ids))

@@ -23,6 +23,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
+import shutil
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -45,6 +46,7 @@ class Change:
     clears: list[str]
     remaining: list[str]
     reason: str
+    relock: list[str] = field(default_factory=list)   # uv.lock files to regenerate with `uv lock` after the edit
     spec: str = ""
     mode: str = "pin"              # pin: edit the declared version; override: npm "overrides" entry
     also: list[dict] = field(default_factory=list)   # other {"source", "line"} pinning the same version
@@ -172,7 +174,7 @@ def edit_miss(root: Path, ch: Change) -> str:
         new = render(root, [ch])
     except EditMiss as e:
         return str(e)
-    for site in [{"source": ch.source, "line": ch.line}] + ch.also:
+    for site in _sites(ch):
         p = root / site["source"]
         if p.exists() and new.get(site["source"]) == p.read_text(encoding="utf-8"):
             return f"{ch.package}=={ch.current} not changed in {site['source']}"
@@ -218,11 +220,21 @@ def render(root: Path, changes: list[Change]) -> dict[str, str]:
             pj = (Path(ch.source).parent / "package.json").as_posix()
             files[pj] = edit_package_json(text(pj), ch.package, ch.spec or ch.current, ch.target)
         else:
-            for site in [{"source": ch.source, "line": ch.line}] + ch.also:
+            for site in _sites(ch):
                 rel = site["source"]
                 edit = edit_pyproject if Path(rel).name == "pyproject.toml" else edit_requirement
                 files[rel] = edit(text(rel), site["line"], ch.package, ch.current, ch.target)
     return files
+
+
+def _sites(ch: Change) -> list[dict]:
+    """Lines a change edits as text. A lock file is never edited by hand: mode "lock" changes only
+    the input pins in `also`, and `uv lock` rewrites the lock itself (see Change.relock)."""
+    return ([] if ch.mode == "lock" else [{"source": ch.source, "line": ch.line}]) + ch.also
+
+
+def uv_available() -> bool:
+    return shutil.which("uv") is not None
 
 
 def _new_ref(ch: Change) -> str:
@@ -304,11 +316,20 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             continue  # handled through base images below
         if kind == "base-image":
             continue
-        if not c.direct:
-            parents = ", ".join(c.parents[:3]) or "unknown parent"
+        lock = Path(source).name if Path(source).name in ("uv.lock", "poetry.lock") else ""
+        origin = "a direct dependency of the project" if c.direct else \
+            f"pulled in by {', '.join(c.parents[:3])}" if c.parents else "no parent recorded"
+        if lock == "poetry.lock":
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
-                                  "reason": f"transitive dependency (pulled in by {parents}); re-checked after direct "
-                                            f"bumps, pin with npm overrides if it survives them"})
+                                  "reason": f"locked in {source} ({origin}); Rollguard does not regenerate Poetry "
+                                            f"locks, so run `poetry update {name}` after raising the constraint that "
+                                            f"holds it"})
+            continue
+        if not c.direct and lock != "uv.lock":
+            how = "re-checked after direct bumps, pinned with npm overrides if it survives them" if eco == "npm" \
+                else "not declared in a file Rollguard edits, so upgrade the package that pulls it in"
+            plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
+                                  "reason": f"transitive dependency ({origin}); {how}"})
             continue
         recs = scan.advisories.get(f"{eco}|{name}", [])
         published = registry.pypi_versions(fetcher, name) if eco == "PyPI" else \
@@ -319,6 +340,10 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             for who, spec in py_specs.get(normalize_pypi(name), []):
                 specs.append(spec)
                 notes_c.append(f"{who} requires {name}{spec or ' (any)'}")
+        for decl in c.source_specs:
+            # the input a compiled or locked pin comes from: a target outside it would be undone or refused
+            specs.append(decl["spec"])
+            notes_c.append(f"{decl['source']}:{decl['line']} declares {name}{decl['spec']}, and {source} is generated from it")
         pick = choose_target(eco, name, ver, recs, published, specs)
         if not pick["full"] and not pick["fallback"]:
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
@@ -332,8 +357,16 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             return Change(ecosystem=eco, package=name, source=source, line=c.line, current=ver, target=target,
                           bump=versions.bump_kind(eco, ver, target),
                           clears=sorted(set(pick["before"]) - set(left)), remaining=left, reason=why, spec=c.spec,
-                          also=list(c.also_declared))
+                          also=list(c.also_declared), mode="lock" if lock else "pin",
+                          relock=[source] if lock else [])
 
+        if lock and not uv_available():
+            plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
+                                  "reason": f"locked in {source} ({origin}); the fix is `uv lock --upgrade-package "
+                                            f"{name}=={pick['full'] or pick['fallback']}`"
+                                            + (" after editing its pin in pyproject.toml" if c.also_declared else "")
+                                            + ", and uv is not installed here, so the lock cannot be regenerated"})
+            continue
         miss = edit_miss(root, mk(pick["full"] or pick["fallback"], ""))
         if miss:
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
@@ -395,11 +428,48 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             plan.deferred.append({"package": c.name, "version": c.version, "findings": [f.id for f in os_findings],
                                   "source": c.source, "reason": "no newer tag found in the same family"})
 
+    # A pin in pyproject.toml is the input of the uv.lock next to it. Editing one without
+    # regenerating the other leaves them disagreeing, so the lock is regenerated in the same group,
+    # and a change that cannot do that (no uv) is not planned at all.
+    def lock_of(ch: Change) -> str:
+        for site in ch.also:
+            lk = (Path(site["source"]).parent / "uv.lock").as_posix()
+            if Path(site["source"]).name == "pyproject.toml" and (root / lk).is_file():
+                return lk
+        return ""
+
+    planned = [ch for chs in low.values() for ch in chs] + [x for ch, fb, _ in risky for x in (ch, fb) if x]
+    twins: dict[tuple, list[Change]] = {}
+    for ch in planned:
+        if ch.mode == "lock":
+            twins.setdefault((ch.source, normalize_pypi(ch.package), ch.current), []).append(ch)
+    drop: set[int] = set()
+    for ch in planned:
+        lk = lock_of(ch) if ch.mode != "lock" else ""
+        if not lk:
+            continue
+        if not uv_available():
+            drop.add(id(ch))
+            plan.deferred.append({"package": ch.package, "version": ch.current, "findings": ch.clears,
+                                  "source": ch.source,
+                                  "reason": f"{ch.package}=={ch.current} is also pinned in pyproject.toml, which {lk} locks; "
+                                            f"uv is not installed here, so the lock cannot be regenerated to match and "
+                                            f"the pin was left alone"})
+            continue
+        ch.relock = [lk]
+        twin = twins.get((lk, normalize_pypi(ch.package), ch.current), [])
+        drop.update(id(t) for t in twin)   # the lock entry moves with this change, not on its own
+        ch.reason += f"; {lk} is regenerated in the same step"
+    if drop:
+        low = {src: [ch for ch in chs if id(ch) not in drop] for src, chs in low.items()}
+        low = {src: chs for src, chs in low.items() if chs}
+        risky = [(ch, fb if fb and id(fb) not in drop else None, top) for ch, fb, top in risky if id(ch) not in drop]
+
     # assemble groups
     n = 0
     for source, chs in sorted(low.items()):
         n += 1
-        manifest = ", ".join(sorted(render(root, chs))) or source
+        manifest = ", ".join(sorted(set(render(root, chs)) | {lk for ch in chs for lk in ch.relock})) or source
         g = Group(id=f"G{n}", title=f"patch/minor bumps in {manifest}", risk="low", kind="deps", changes=chs,
                   score=max((f.score for f in scan.findings if f.source == source and f.package in {c.package for c in chs}), default=0))
         plan.groups.append(g)
@@ -516,6 +586,8 @@ def plan_text(plan: Plan) -> str:
                 out.append(f"   {c.package} {c.current} -> {c.target}; OS package fixes are measured by rescanning the new image")
             else:
                 out.append(f"   {c.package} {c.current} -> {c.target} ({c.bump}); clears {len(c.clears)}, leaves {len(c.remaining)}")
+            for lk in c.relock:
+                out.append(f"      then {lk} is regenerated: uv lock --upgrade-package {c.package}=={c.target}")
         if g.fallback:
             for c in g.fallback.changes:
                 out.append(f"   fallback if it fails: {c.package} {c.current} -> {c.target} ({c.bump}); clears {len(c.clears)}, leaves {len(c.remaining)}")
@@ -540,3 +612,18 @@ def load_plan(d: dict) -> Plan:
 
 def dumps(plan: Plan) -> str:
     return json.dumps(plan.to_dict(), indent=2)
+
+
+def requirement_files(plan: Plan) -> list[str]:
+    """Every requirements*.txt a group of the plan (or its fallback) edits, sorted."""
+    out = set()
+    for g in plan.groups:
+        for grp in (g, g.fallback):
+            for ch in (grp.changes if grp else []):
+                if ch.ecosystem == "PyPI":
+                    for site in _sites(ch):
+                        name = Path(site["source"]).name
+                        if name.startswith("requirements") and name.endswith(".txt"):
+                            out.add(site["source"])
+    return sorted(out)
+

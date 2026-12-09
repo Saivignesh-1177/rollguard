@@ -73,7 +73,8 @@ def _run(name: str, argv: list[str], cwd: Path, timeout: int = 900, env: dict | 
 
 
 class Verifier:
-    def __init__(self, project: Path, cfg: dict, use_docker: bool | None = None):
+    def __init__(self, project: Path, cfg: dict, use_docker: bool | None = None,
+                 requirements: list[str] | None = None):
         self.project = Path(project)
         self.cfg = cfg
         self.kind = "python" if any(self.project.glob("requirements*.txt")) else \
@@ -86,6 +87,9 @@ class Verifier:
         self.smoke_on = dockerfile.exists() and (want is True or (want == "auto" and (
             use_docker if use_docker is not None else docker_available())))
         self.npm = shutil.which("npm") or "npm"
+        self.requirements = self._requirement_files(requirements or [])
+        if self.requirements and self.kind == "other":
+            self.kind = "python"
 
     # ------------------------------------------------------------- helpers
     def _pyproject_deps(self) -> list[str]:
@@ -97,6 +101,85 @@ class Verifier:
         if not path.is_file():
             return []
         return [e.strip() for _, e, _ in sbom.pyproject_entries(path) if e.strip() and not e.strip().startswith("-")]
+
+    def _includes(self, rel: str, seen: set | None = None) -> set[str]:
+        """Requirements files that `rel` pulls in with -r, at any depth, relative to the project."""
+        seen = seen if seen is not None else set()
+        path = self.project / rel
+        if not path.is_file():
+            return seen
+        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.split(" #", 1)[0].strip()
+            for flag in ("-r", "--requirement"):
+                if line.startswith(flag + " ") or line.startswith(flag + "="):
+                    inc = (Path(rel).parent / line[len(flag):].lstrip(" =").strip()).as_posix()
+                    inc = os.path.normpath(inc).replace("\\", "/")
+                    if inc not in seen and inc != rel:
+                        seen.add(inc)
+                        self._includes(inc, seen)
+        return seen
+
+    def _requirement_files(self, touched: list[str]) -> list[str]:
+        """Requirements files the install step installs, in a stable order.
+
+        The first requirements*.txt in the project root, as before, then every requirements file
+        the plan changes, sorted. A file another one already includes with -r is left to pip.
+        "install_requirements" in rollguard.json replaces the whole list.
+        """
+        explicit = self.cfg.get("install_requirements")
+        if explicit:
+            return [str(x) for x in explicit]
+        root = sorted(p.name for p in self.project.glob("requirements*.txt"))[:1]
+        want = root + sorted(t for t in set(touched) if t not in root and (self.project / t).is_file())
+        covered: set[str] = set()
+        for f in want:
+            covered |= self._includes(f)
+        return [f for f in want if f not in covered]
+
+    def _uv_export(self) -> "StepResult | str":
+        """With a uv.lock in the root and uv installed: the locked set as a requirements file, so the
+        tests run against what the lock pins. "" when there is nothing to export."""
+        uv = shutil.which("uv")
+        if not uv or not (self.project / "uv.lock").is_file():
+            return ""
+        out = self.venv / "uv-locked.txt"
+        r = _run("install", [uv, "export", "--frozen", "--no-emit-project", "--no-hashes", "-o", str(out)],
+                 self.project, 300)
+        return str(out) if r.ok else r
+
+    def relock(self, changes) -> StepResult | None:
+        """Regenerate uv.lock for the changes that need it and check the lock moved where the plan said.
+
+        Runs `uv lock --upgrade-package name==target` in the lock's directory: uv re-resolves from
+        pyproject.toml, so a transitive package moves without any manifest edit and a direct one
+        after its pin was edited. A lock that keeps the old version fails the step.
+        """
+        by_lock: dict[str, list] = {}
+        for ch in changes:
+            for lock in getattr(ch, "relock", []):
+                by_lock.setdefault(lock, []).append(ch)
+        if not by_lock:
+            return None
+        uv = shutil.which("uv")
+        if not uv:
+            return StepResult("relock", False, 0.0, "uv is not installed, so uv.lock cannot be regenerated")
+        last = None
+        for lock, chs in sorted(by_lock.items()):
+            argv = [uv, "lock"] + [a for ch in chs for a in ("--upgrade-package", f"{ch.package}=={ch.target}")]
+            last = _run("relock", argv, (self.project / lock).parent, 900)
+            if not last.ok:
+                return last
+            have: dict[str, set] = {}
+            for c in sbom.parse_uv_lock(self.project / lock, self.project):
+                have.setdefault(sbom.normalize_pypi(c.name), set()).add(c.version)
+            for ch in chs:
+                got = have.get(sbom.normalize_pypi(ch.package), set())
+                if ch.target not in got:
+                    last.ok = False
+                    last.detail = (f"uv lock left {ch.package} at {', '.join(sorted(got)) or 'no version'} in {lock} "
+                                   f"instead of {ch.target}; another constraint holds it there")
+                    return last
+        return last
 
     @property
     def python(self) -> str:
@@ -117,13 +200,34 @@ class Verifier:
                 if not r.ok:
                     return r
             pip = [self.python, "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-input"]
-            reqs = sorted(self.project.glob("requirements*.txt"))
-            # pyproject.toml's declared dependencies are installed too, without building the project,
-            # so a pin edited there is really installed and tested, next to requirements or alone
-            argv = (["-r", reqs[0].name] if reqs else []) + self._pyproject_deps()
-            if not argv:
+            # one pip run per requirements file, in a stable order, so every file the plan changes is
+            # really installed and two files that pin differently do not make the resolver give up
+            batches = [["-r", f] for f in self.requirements]
+            exported = self._uv_export()
+            if isinstance(exported, StepResult):
+                return exported
+            if exported:
+                batches.insert(0, ["-r", exported])   # the locked set stands in for the loose pyproject list
+            elif batches:
+                # pyproject.toml's declared dependencies are installed too, without building the project,
+                # so a pin edited there is really installed and tested, next to requirements or alone
+                batches[0] += self._pyproject_deps()
+            elif self._pyproject_deps():
+                batches = [self._pyproject_deps()]
+            if not batches:
                 return None
-            return _run("install", pip + argv, self.project, 900)
+            total, last = 0.0, None
+            for argv in batches:
+                last = _run("install", pip + argv, self.project, 900)
+                total += last.seconds
+                if not last.ok:
+                    last.detail += f" (while installing {argv[1] if argv[0] == '-r' else 'pyproject.toml dependencies'})"
+                    break
+            last.seconds = round(total, 2)
+            if last.ok and len(batches) > 1:
+                last.detail += f"; {len(batches)} passes: " + ", ".join(
+                    "uv.lock" if b[1] == exported else b[1] for b in batches)
+            return last
         if self.kind == "node":
             return _run("install", [self.npm, "install", "--no-audit", "--no-fund", "--loglevel=error"],
                         self.project, 900)
@@ -206,8 +310,14 @@ class Verifier:
             subprocess.run(["docker", "rmi", "-f", tag], capture_output=True, timeout=120)
 
     # ------------------------------------------------------------- all together
-    def run(self, baseline_behaviour: str | None = None, with_smoke: bool = True) -> Verification:
+    def run(self, baseline_behaviour: str | None = None, with_smoke: bool = True, changes=None) -> Verification:
         v = Verification(ok=True)
+        lock = self.relock(changes or [])
+        if lock is not None:
+            v.steps.append(lock)
+            if not lock.ok:
+                v.ok = False
+                return v
         for step in (self.install, self.tests):
             r = step()
             if r is None:

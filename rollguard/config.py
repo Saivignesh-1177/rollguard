@@ -21,6 +21,8 @@ DEFAULTS: dict = {
     },
     "behaviour_command": None,    # argv whose stdout is compared before and after each change
     "behaviour_must_match": False,
+    "install_requirements": None, # requirements files to install, in this order; null: the first
+                                  # requirements*.txt in the root plus every one the plan changes
     "constraints": {},            # package -> extra version specifier the fix must satisfy
     "policy": {
         "defer_unreachable_major": True,

@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 106 tests` ... `OK` | 6.0 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 132 tests` ... `OK` | 7 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -324,6 +324,7 @@ Useful flags: `--fail-on P1` (exit 1 for CI gates), `--no-git` (copy mode),
   "test_command": null,
   "behaviour_command": ["{python}", "behaviour.py"],
   "behaviour_must_match": false,
+  "install_requirements": null,
   "smoke": {"enabled": "auto", "port": 8080, "path": "/health", "expect_status": 200},
   "constraints": {"requests": "<3"},
   "policy": {"defer_unreachable_major": true, "allow_major": true},
@@ -334,6 +335,42 @@ Useful flags: `--fail-on P1` (exit 1 for CI gates), `--no-git` (copy mode),
 `{python}` is the workspace virtualenv's interpreter. Without a
 `test_command`, Rollguard runs `python -m unittest discover` for Python and
 `npm test` for Node.
+
+### Compiled requirements, lock files and what gets installed
+
+A compiled `requirements.txt` (pip-compile, `uv pip compile`) and a `uv.lock`
+are outputs. Rollguard looks for the input a pin comes from and keeps the two
+consistent:
+
+- The inputs are the files named in the compile header, else the `.in` file
+  with the same stem, plus `pyproject.toml` and `setup.cfg` next to a
+  `requirements.txt`. For `uv.lock` the input is the `pyproject.toml` beside it.
+- An input that pins the same version exactly is edited in the same group as
+  the compiled pin. An input that declares a range bounds the target: the plan
+  picks a fix inside the range, or defers with the file and line that holds it.
+- `uv.lock` entries are upgraded with `uv lock --upgrade-package name==version`
+  after any pin in `pyproject.toml` was edited, and the lock is checked to have
+  moved. That covers direct and transitive packages. The plan shows the
+  command; apply rolls the group back if uv refuses or leaves the old version.
+  Without `uv` on PATH the entry is deferred with that command as the reason.
+  A pin in `pyproject.toml` is never edited next to a `uv.lock` that cannot be
+  regenerated. `poetry.lock` entries are deferred; Rollguard does not run Poetry.
+- Deferral reasons name the lock file and the real parent ("locked in uv.lock
+  (pulled in by flask)"); npm wording is only used for npm packages.
+
+The install step installs the first `requirements*.txt` in the project root
+and every requirements file the plan changes, one pip run per file in sorted
+order; a file already included with `-r` is left to pip. Set
+`"install_requirements": ["requirements.txt", "requirements-dev.txt"]` to
+choose the list yourself. With a `uv.lock` in the root and `uv` installed, the
+locked set (`uv export --frozen`) is installed in place of the loose
+`pyproject.toml` list.
+
+Rescan numbers always add up: findings fixed plus findings still open equals
+findings found, and still open plus new equals what the rescan reports. A
+finding is one advisory on one package in one file, so the same advisory in
+`requirements.txt` and `uv.lock` is two findings and fixing one of them counts
+as one.
 
 ## Use it in CI
 
@@ -415,7 +452,7 @@ published yet.
 python -m unittest -v
 ```
 
-107 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+132 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses
