@@ -217,7 +217,8 @@ class Markers(unittest.TestCase):
         self.assertFalse(registry.marker_applies('python_version < "3.0" and sys_platform == "linux"'))
         self.assertTrue(registry.marker_applies(f'python_version < "3.0" or python_version >= "{this}"'))
         self.assertFalse(registry.marker_applies('sys_platform == "no-such-os"'))
-        self.assertTrue(registry.marker_applies('(python_version < "3.0" or os_name == "nt") and extra == "x"'))  # nested: cautious
+        self.assertTrue(registry.marker_applies('(python_version < "3.0" or os_name == "no-such-os") and extra == "x"'))
+        self.assertTrue(registry.marker_applies('(python_version < "3.0")'))     # grouped clauses: not evaluated, cautious
         self.assertTrue(registry.marker_applies('something_new == "1"'))
 
     def test_requirements_for_another_interpreter_are_skipped(self):
