@@ -499,9 +499,18 @@ dry run inside the project's virtual environment (`pip install --dry-run -r
 message, any other dry run failure is recorded as inconclusive and install
 and the tests decide.
 
-When there is no solution the fix is deferred with the exact constraint:
-`co-upgrade not possible: B 1.0 requires A<2 and no newer B release accepts
-A 2.1`. A set is limited to 4 pins (`policy.co_upgrade_max`);
+A set stays inside one environment. Two manifests that pin some package at
+different versions cannot be installed together (a `requirements-docs.txt`
+with its own old pytest next to `requirements-dev.txt`), so a pin in one
+neither blocks a fix in the other nor moves with it; each file gets its own
+set when it has its own fix to make. Manifests that pin nothing differently
+count as installed together: there the same pin of the package being fixed
+moves in every file, in the same group.
+
+When there is no solution the fix is deferred with the exact constraint, and
+with the file and line of the pin that blocks: `co-upgrade not possible: B 1.0
+requires A<2 and no newer B release accepts A 2.1; the blocking pin is B==1.0
+in requirements-dev.txt:7`. A set is limited to 4 pins (`policy.co_upgrade_max`);
 `"policy": {"co_upgrade": false}` switches the pass off. A set that needs a
 major upgrade of a package nothing imports is deferred by policy like any
 other unreachable major. A requirement the current pin already breaks comes
