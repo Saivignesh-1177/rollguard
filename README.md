@@ -415,7 +415,7 @@ published yet.
 python -m unittest -v
 ```
 
-106 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+107 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses

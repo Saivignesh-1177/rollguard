@@ -231,7 +231,7 @@ class UvLockScan(unittest.TestCase):
                     "versions": ["2.2.2"],
                 }],
             }
-            with patch("suture.osv.OSVSource.advisories", return_value={("PyPI", "flask"): [advisory]}) as lookup:
+            with patch("rollguard.osv.OSVSource.advisories", return_value={("PyPI", "flask"): [advisory]}) as lookup:
                 result = run_scan(root, config.load(root), Fetcher(FIX, offline=True), use_syft=False)
             lookup.assert_called_once_with([("PyPI", "flask")])
             self.assertCountEqual(

@@ -37,7 +37,7 @@ class Component:
     dev: bool = False
     image: str = ""             # for os-package: the image it lives in
     also_declared: list[dict] = field(default_factory=list)  # other {"source", "line"} pinning the same version
-    source_kind: str = ""       # package origin recorded by uv.lock
+    source_kind: str = ""       # package origin recorded by uv.lock; empty means unknown and is checked like a registry package
 
     @property
     def matches_registry_advisories(self) -> bool:
@@ -234,7 +234,7 @@ def parse_uv_lock(path: Path, root: Path) -> list[Component]:
                 cur[m.group(1)] = m.group(2)
     return [Component(name=p["name"], version=p.get("version"), ecosystem="PyPI", source=rel, line=p["line"],
                       spec=f"=={p['version']}" if p.get("version") else "", direct=False,
-                      source_kind=p.get("source_kind", "unknown"))
+                      source_kind=p.get("source_kind", ""))
             for p in out if "name" in p and not p.get("root")]
 
 
