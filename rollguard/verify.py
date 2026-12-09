@@ -88,6 +88,7 @@ class Verifier:
                  requirements: list[str] | None = None):
         self.project = Path(project)
         self.cfg = cfg
+        self.group_lines: set[int] = set()   # lines of development group pins in pyproject.toml that the plan edited
         self.kind = "python" if any(self.project.glob("requirements*.txt")) else \
             "node" if (self.project / "package.json").exists() else \
             "python" if self._pyproject_deps() else "other"
@@ -111,12 +112,17 @@ class Verifier:
     def _pyproject_deps(self) -> list[str]:
         """PEP 621 dependency strings (optional groups too, since tests often need them).
 
-        Entries starting with "-" are dropped so none can be read by pip as an option.
+        Development groups ([dependency-groups], [tool.uv] dev-dependencies) are installed by the
+        project's own tooling, and two groups may not fit in one environment, so of those only the
+        pins a group of the plan edited are added: an edited pin is really installed before the
+        tests run. Entries starting with "-" are dropped so none can be read by pip as an option.
         """
         path = self.project / "pyproject.toml"
         if not path.is_file():
             return []
-        return [e.strip() for _, e, _ in sbom.pyproject_entries(path) if e.strip() and not e.strip().startswith("-")]
+        skip = sbom.pyproject_group_lines(path) - self.group_lines
+        return [e.strip() for line, e, _ in sbom.pyproject_entries(path)
+                if line not in skip and e.strip() and not e.strip().startswith("-")]
 
     def _includes(self, rel: str, seen: set | None = None) -> set[str]:
         """Requirements files that `rel` pulls in with -r, at any depth, relative to the project."""
@@ -542,6 +548,9 @@ class Verifier:
     def run(self, baseline_behaviour: str | None = None, with_smoke: bool = True, changes=None,
             resolve: bool = False) -> Verification:
         v = Verification(ok=True)
+        self.group_lines |= {site["line"] for ch in changes or [] if ch.ecosystem == "PyPI"
+                             for site in [{"source": ch.source, "line": ch.line}, *ch.also]
+                             if site["source"] == "pyproject.toml"}
         if resolve:
             fit = self.resolve(changes)
             if fit is not None:

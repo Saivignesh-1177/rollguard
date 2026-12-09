@@ -142,7 +142,7 @@ python -m rollguard apply path/to/project --out-dir out  # worktree, verify, rol
 
 | step | how |
 |---|---|
-| **scan** | SBOM from `requirements*.txt`, `poetry.lock`, `uv.lock`, `pyproject.toml` (`[project]` dependencies, when there is no `poetry.lock` or `uv.lock`), `package-lock.json` (v1 to v3), `package.json`, `go.mod`, Dockerfile `FROM` lines; `syft` output merged in when installed. Base images are run once with `docker run --network none` to read the apk or dpkg database. Matched against OSV, online (`api.osv.dev`, cached) or fully offline from OSV's `<ECOSYSTEM>/all.zip` exports. Exports a CycloneDX 1.5 SBOM. |
+| **scan** | SBOM from `requirements*.txt`, `poetry.lock`, `uv.lock`, `pyproject.toml` (`[project]` dependencies, `[project.optional-dependencies]`, `[dependency-groups]` and `[tool.uv] dev-dependencies`, when there is no `poetry.lock` or `uv.lock`), `package-lock.json` (v1 to v3), `package.json`, `go.mod`, Dockerfile `FROM` lines; `syft` output merged in when installed. Base images are run once with `docker run --network none` to read the apk or dpkg database. Matched against OSV, online (`api.osv.dev`, cached) or fully offline from OSV's `<ECOSYSTEM>/all.zip` exports. Exports a CycloneDX 1.5 SBOM. |
 | **prioritize** | 0 to 100 score: CVSS 3.x base score computed from the vector (up to 40), CISA KEV membership or FIRST EPSS probability (up to 35), import-level reachability for Python and JavaScript (up to 15), internet exposure from `rollguard.json` (10). No import path halves the total. Every score comes with a sentence per component. |
 | **VEX** | OpenVEX v0.2.0: `not_affected` with `vulnerable_code_not_in_execute_path` when nothing imports the package, `fixed` when a rescan confirms the fix, `affected` with an action statement otherwise. |
 | **plan** | For each package, the lowest version that no OSV record marks as affected, filtered by declared constraints and by the `requires_dist` of the other pinned packages. Patch and minor bumps in one manifest form one low-risk group. Each major upgrade is its own risky group with a same-major fallback. Majors that only work together (Flask 3.1 needs Werkzeug 3.1) are coupled into one group. Base images move to the newest tag in the same version line and variant. Everything is shown as a unified diff first. |
@@ -571,7 +571,11 @@ consistent:
   command; apply rolls the group back if uv refuses or leaves the old version.
   Without `uv` on PATH the entry is deferred with that command as the reason.
   A pin in `pyproject.toml` is never edited next to a `uv.lock` that cannot be
-  regenerated.
+  regenerated. The pin can sit in any dependency array of `pyproject.toml`:
+  `[project] dependencies`, `[project.optional-dependencies]`, a PEP 735
+  `[dependency-groups]` group or `[tool.uv] dev-dependencies`. Only the
+  version characters change; quotes, markers, comments and
+  `{include-group = "..."}` entries stay as they are.
 - `poetry.lock` entries are upgraded with `poetry update --lock <package>`
   when `poetry` is on PATH (see "Partial fixes and Poetry locks" below);
   without it they are deferred with that command as the reason.
@@ -786,7 +790,10 @@ CI runs them on Python 3.10 and 3.12 with actions pinned by SHA.
   version, that is one component and one finding (the finding's `also_declared` names the
   `pyproject.toml` line), and a plan edits both files together. Different versions stay separate.
   Verification installs `pyproject.toml`'s declared dependencies (optional groups included) along
-  with `requirements*.txt`, without building the project, so an edited pin is really tested. A
+  with `requirements*.txt`, without building the project, so an edited pin is really tested. Of the
+  development groups (`[dependency-groups]`, `[tool.uv] dev-dependencies`) only the pins a group of
+  the plan edited are installed that way: the project's own tooling installs the rest, and two
+  groups need not fit in one environment. A
   `pyproject.toml` with no `[project]` dependencies (tool config only) doesn't make a project
   Python, and `package.json` keeps precedence over it. A pin that can't be edited in place is
   deferred with the reason.

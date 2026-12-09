@@ -113,8 +113,12 @@ def parse_requirements(path: Path, root: Path, seen: set | None = None) -> list[
 
 
 def _toml_line(raw: str) -> tuple[str, list[str], bool]:
-    """Split one TOML line into its text outside strings, its string values, and whether a ']' closes an array."""
-    bare, strings, closed, i = [], [], False, 0
+    """Split one TOML line into its text outside strings, its string values, and whether a ']' closes an array.
+
+    Strings inside an inline table ({include-group = "test"} in a dependency group) are not
+    requirement strings and are left out.
+    """
+    bare, strings, closed, i, depth = [], [], False, 0, 0
     while i < len(raw):
         ch = raw[i]
         if ch in "\"'":
@@ -124,12 +128,15 @@ def _toml_line(raw: str) -> tuple[str, list[str], bool]:
                     j += 1
                 buf.append(raw[j])
                 j += 1
-            strings.append("".join(buf))
+            if not depth:
+                strings.append("".join(buf))
             bare.append('""')
             i = j + 1
             continue
         if ch == "#":
             break
+        if ch in "{}":
+            depth = max(0, depth + (1 if ch == "{" else -1))
         if ch == "]":
             closed = True
         bare.append(ch)
@@ -149,14 +156,25 @@ def _pep508(entry: str, rel: str, line: int, dev: bool) -> Component | None:
                      source=rel, spec=spec, line=line, dev=dev)
 
 
-def pyproject_entries(path: Path) -> list[tuple[int, str, bool]]:
-    """(line, requirement string, optional?) for each PEP 621 dependency in a pyproject.toml.
+def pyproject_entries(path: Path, groups: bool = True) -> list[tuple[int, str, bool]]:
+    """(line, requirement string, optional?) for each dependency string in a pyproject.toml.
 
-    Reads [project] dependencies and [project.optional-dependencies] with a line parser,
-    so Python 3.10 works without tomllib. The line is the one the string starts on.
+    Reads [project] dependencies, [project.optional-dependencies], [dependency-groups] (PEP 735)
+    and the older `dev-dependencies` of [tool.uv] with a line parser, so Python 3.10 works without
+    tomllib. The line is the one the string starts on. With groups=False the last two are left
+    out: they are development groups a tool installs on request, not part of the package.
     """
-    out: list[tuple[int, str, bool]] = []
-    table, in_array, dev = "", False, False
+    return [(line, entry, dev) for line, entry, dev, group in _pyproject_scan(path) if groups or not group]
+
+
+def pyproject_group_lines(path: Path) -> set[int]:
+    """Lines of the requirement strings in [dependency-groups] and [tool.uv] dev-dependencies."""
+    return {line for line, _, _, group in _pyproject_scan(path) if group}
+
+
+def _pyproject_scan(path: Path) -> list[tuple[int, str, bool, bool]]:
+    out: list[tuple[int, str, bool, bool]] = []
+    table, in_array, dev, group = "", False, False, False
     for i, raw in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
         if not in_array:
             bare, _, _ = _toml_line(raw)
@@ -168,22 +186,24 @@ def pyproject_entries(path: Path) -> list[tuple[int, str, bool]]:
             if not m:
                 continue
             if table == "project" and m.group(2) == "dependencies":
-                dev = False
+                dev, group = False, False
             elif table == "project.optional-dependencies":
-                dev = True
+                dev, group = True, False
+            elif table == "dependency-groups" or (table == "tool.uv" and m.group(2) == "dev-dependencies"):
+                dev, group = True, True
             else:
                 continue
             in_array = True
             raw = raw[raw.index("[", raw.index("=")) + 1:]
         _, strings, closed = _toml_line(raw)
-        out += [(i, entry, dev) for entry in strings]
+        out += [(i, entry, dev, group) for entry in strings]
         if closed:
             in_array = False
     return out
 
 
 def parse_pyproject(path: Path, root: Path) -> list[Component]:
-    """Components for PEP 621 dependencies. Optional dependency groups are reported with dev=True."""
+    """Components for the dependency strings of a pyproject.toml. Optional and development groups are reported with dev=True."""
     rel = path.relative_to(root).as_posix()
     return [c for c in (_pep508(entry, rel, line, dev) for line, entry, dev in pyproject_entries(path)) if c]
 
