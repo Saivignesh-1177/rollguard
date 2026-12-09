@@ -66,6 +66,7 @@ def _md_escape(s: str) -> str:
 
 
 def markdown(ev: dict) -> str:
+    from .plan import partial_text
     s = ev["summary"]
     L = [f"# Rollguard remediation report: {ev['project']}", "",
          f"Generated {ev['generated']} by rollguard {ev['tool']['version']} ({ev['mode']}).", "",
@@ -126,6 +127,8 @@ def markdown(ev: dict) -> str:
             for c in g["changes"]:
                 L.append(f"- {c['package']} {c['current']} -> {c['target']} ({c['bump']}): clears {len(c['clears'])}, "
                          f"leaves {len(c['remaining'])}. {c['reason']}.")
+                if partial_text(c):
+                    L.append(f"  - {partial_text(c)}.")
             v = g.get("verification") or {}
             for st in v.get("steps", []):
                 L.append(f"- {st['name']}: {'passed' if st['ok'] else 'FAILED'} in {st['seconds']}s ({_md_escape(st['detail'])})")
@@ -165,6 +168,18 @@ def markdown(ev: dict) -> str:
             L.append("None.")
         for f in ev["residual_findings"]:
             L.append(f"- {f['priority']} {f['id']} {f['package']} {f['version']} (reach: {f['reach']['status']})")
+        L.append("")
+    partial = [(g, c) for g in (ev.get("apply") or {}).get("groups", []) if g["outcome"] in ("kept", "unverified")
+               for c in g["changes"] if c.get("remaining")]
+    if partial:
+        L += ["## Partial fixes", "", "These upgrades were kept but do not clear every advisory of their package. "
+              "The advisories named here are still open and are in the list above.", "",
+              "| package | now at | still open | next version that clears them | why it was not chosen |", "|---|---|---|---|---|"]
+        for g, c in partial:
+            p = c.get("partial") or {}
+            L.append(f"| {c['package']} | {c['target']} (from {c['current']}, {g['group']}) | {', '.join(c['remaining'])} | "
+                     f"{p.get('next_version') or 'none published'} {('(' + p['bump'] + ')') if p.get('bump') else ''} | "
+                     f"{_md_escape(p.get('why_not', ''))} |")
         L.append("")
     left_out = (ev.get("scan_scope") or {}).get("excluded") or {}
     L += ["## Scan scope", ""]

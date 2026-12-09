@@ -47,6 +47,8 @@ class Change:
     remaining: list[str]
     reason: str
     relock: list[str] = field(default_factory=list)   # uv.lock files to regenerate with `uv lock` after the edit
+    partial: dict = field(default_factory=dict)       # when `remaining` is not empty: {"next_version", "bump",
+                                                      # "why_not"}, the next version that clears them (see partial_fix)
     spec: str = ""
     mode: str = "pin"              # pin: edit the declared version; override: npm "overrides" entry;
                                    # arg: edit the default of the Dockerfile ARG a FROM line takes its tag from
@@ -125,6 +127,44 @@ def choose_target(eco: str, name: str, current: str, recs: list[dict], published
             out["fallback"] = best
         out["major_line"] = cur_major[0]
     return out
+
+
+def partial_fix(eco: str, name: str, current: str, target: str, recs: list[dict], published: list[str] | None,
+                specs: list[str], notes: list[str]) -> dict:
+    """For a target that leaves advisories open: the next version that clears them, and why it was not chosen.
+
+    {"next_version": lowest version newer than `target` that no advisory covers, or "" when none is
+    published; "bump": its jump from the current version; "why_not": the reason in words}.
+    """
+    free = choose_target(eco, name, target, recs, published, [])
+    nxt = free["full"]
+    if not nxt:
+        return {"next_version": "", "bump": "", "why_not": "no published version clears them yet"}
+    bump = versions.bump_kind(eco, current, nxt)
+    if not _ok_constraints(eco, nxt, specs):
+        held = [n for n in notes if n] or ["a constraint in rollguard.json"]
+        why = "another pin or a declared constraint forbids it (" + "; ".join(held[:3]) + ")"
+    elif bump == "major":
+        why = "it is a major upgrade, which is planned as its own risky group or deferred by policy"
+    else:
+        why = "it was not selected by the planner"
+    return {"next_version": nxt, "bump": bump, "why_not": why}
+
+
+def partial_text(c) -> str:
+    """One sentence for a change (object or dict) that leaves advisories open; "" for a full fix."""
+    get = c.get if isinstance(c, dict) else lambda k, d=None: getattr(c, k, d)
+    left, p = get("remaining") or [], get("partial") or {}
+    if not left:
+        return ""
+    nxt = (f"the next version that clears {'it' if len(left) == 1 else 'them'} is {p['next_version']} "
+           f"({p['bump']} from {get('current')}); not chosen because {p['why_not']}") if p.get("next_version") else \
+        (p.get("why_not") or "no version that clears them is known")
+    return f"partial fix: {get('target')} still has {', '.join(left)}; {nxt}"
+
+
+def poetry_available() -> bool:
+    return shutil.which("poetry") is not None
 
 
 # ------------------------------------------------------------------ edits
@@ -385,13 +425,13 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         lock = Path(source).name if Path(source).name in ("uv.lock", "poetry.lock") else ""
         origin = "a direct dependency of the project" if c.direct else \
             f"pulled in by {', '.join(c.parents[:3])}" if c.parents else "no parent recorded"
-        if lock == "poetry.lock":
+        if lock == "poetry.lock" and not poetry_available():
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
-                                  "reason": f"locked in {source} ({origin}); Rollguard does not regenerate Poetry "
-                                            f"locks, so run `poetry update {name}` after raising the constraint that "
-                                            f"holds it"})
+                                  "reason": f"locked in {source} ({origin}); the fix is `poetry update --lock {name}`, and "
+                                            f"poetry is not installed here, so the lock cannot be regenerated; run it "
+                                            f"yourself after raising the constraint that holds the package, if one does"})
             continue
-        if not c.direct and lock != "uv.lock":
+        if not c.direct and not lock:
             how = "re-checked after direct bumps, pinned with npm overrides if it survives them" if eco == "npm" \
                 else "not declared in a file Rollguard edits, so upgrade the package that pulls it in"
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
@@ -422,11 +462,22 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             left = _affecting(recs, eco, name, target)
             return Change(ecosystem=eco, package=name, source=source, line=c.line, current=ver, target=target,
                           bump=versions.bump_kind(eco, ver, target),
+                          partial=partial_fix(eco, name, ver, target, recs, published, specs, notes_c) if left else {},
                           clears=sorted(set(pick["before"]) - set(left)), remaining=left, reason=why, spec=c.spec,
                           also=list(c.also_declared), mode="lock" if lock else "pin",
                           relock=[source] if lock else [])
 
-        if lock and not uv_available():
+        if lock == "poetry.lock" and pick["full"] and versions.bump_kind(eco, ver, pick["full"]) == "major":
+            # `poetry update` stays inside the constraint pyproject.toml declares, and a major is outside a caret
+            # constraint: only the best version in the current major line can be reached without editing it
+            if not pick["fallback"]:
+                plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
+                                      "reason": f"locked in {source} ({origin}); the fix needs a major upgrade to "
+                                                f"{pick['full']}, which `poetry update` does not make: raise the "
+                                                f"constraint in pyproject.toml, then run `poetry update {name}`"})
+                continue
+            pick = {**pick, "full": None}
+        if lock == "uv.lock" and not uv_available():
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
                                   "reason": f"locked in {source} ({origin}); the fix is `uv lock --upgrade-package "
                                             f"{name}=={pick['full'] or pick['fallback']}`"
@@ -603,6 +654,8 @@ def verified_by(g: Group, cfg: dict, root: Path) -> str:
     """
     smoke = cfg.get("smoke", {})
     worst = "tests"
+    if any(Path(lk).name == "poetry.lock" for c in g.changes for lk in c.relock) and not tests_use_poetry(cfg):
+        return "none"
     for ch in g.changes:
         if ch.ecosystem == "docker":
             on = smoke.get("enabled", "auto") is not False and ch.source == smoke.get("dockerfile", "Dockerfile")
@@ -612,8 +665,20 @@ def verified_by(g: Group, cfg: dict, root: Path) -> str:
     return worst
 
 
+def tests_use_poetry(cfg: dict) -> bool:
+    """True when the configured test command runs poetry, which installs from poetry.lock.
+
+    Rollguard's own install step reads requirements files, pyproject.toml and uv.lock, never
+    poetry.lock, so only such a test command exercises a regenerated Poetry lock.
+    """
+    return any("poetry" in str(a) for a in (cfg.get("test_command") or []))
+
+
 def unverified_note(g: Group) -> str:
     """Plan time warning for a group that apply may only be able to report as applied, unverified."""
+    if g.verified_by == "none" and any(Path(lk).name == "poetry.lock" for c in g.changes for lk in c.relock):
+        return ("poetry regenerates the lock, but the tests do not install from poetry.lock unless test_command runs "
+                "poetry, so the group will be reported as applied, unverified")
     if g.verified_by == "smoke":
         return ("checked only by the container smoke check; if that does not run (no docker, --no-docker), "
                 "the group is reported as applied, unverified")
@@ -715,7 +780,12 @@ def plan_text(plan: Plan) -> str:
             else:
                 out.append(f"   {c.package} {c.current} -> {c.target} ({c.bump}); clears {len(c.clears)}, leaves {len(c.remaining)}")
             for lk in c.relock:
-                out.append(f"      then {lk} is regenerated: uv lock --upgrade-package {c.package}=={c.target}")
+                out.append(f"      then {lk} is regenerated: " + (
+                    f"poetry update --lock {c.package} (poetry picks the newest version pyproject.toml allows, at "
+                    f"least {c.target})" if Path(lk).name == "poetry.lock" else
+                    f"uv lock --upgrade-package {c.package}=={c.target}"))
+            if partial_text(c):
+                out.append(f"      {partial_text(c)}")
         if g.fallback:
             for c in g.fallback.changes:
                 out.append(f"   fallback if it fails: {c.package} {c.current} -> {c.target} ({c.bump}); clears {len(c.clears)}, leaves {len(c.remaining)}")
