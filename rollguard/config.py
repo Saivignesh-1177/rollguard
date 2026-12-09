@@ -10,7 +10,8 @@ DEFAULTS: dict = {
     "name": None,
     "internet_facing": False,
     "test_command": None,         # list of argv; auto-detected when null
-    "install": True,              # install dependencies before running tests
+    "test_timeout": 1800,         # seconds the test command may run before the step fails
+    "install": True,              # install dependencies before running tests; false leaves the venv empty
     "smoke": {
         "enabled": "auto",        # auto: on when a Dockerfile exists and docker answers
         "dockerfile": "Dockerfile",
@@ -28,6 +29,7 @@ DEFAULTS: dict = {
         "defer_unreachable_major": True,
         "allow_major": True,
         "scan_images": True,
+        "allow_image_line_change": False,   # plan a base image move to a newer release line (3.12 -> 3.15) as risky
     },
     "ignore": [],                 # advisory ids to skip entirely
 }

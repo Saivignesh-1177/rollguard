@@ -105,7 +105,7 @@ On my laptop it ended with:
   G2b fallback flask 2.2.2 -> 2.2.5 + werkzeug 2.2.2 -> 2.3.8: applied, verifying
   G2b kept
 rescanning the remediated workspace
-found 33, groups kept 2, rolled back 1, fixed 13, remaining 20, scan 0.05s, apply 35.73s
+found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20, scan 0.05s, apply 35.73s
 ```
 
 Rollguard is not on PyPI yet. Use the git URL above.
@@ -207,10 +207,10 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 132 tests` ... `OK` | 7 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 151 tests` ... `OK` | 7 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
-| `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
+| `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
 
 The apply rerun reproduced the table row above: same groups kept, same
 rollback, same 13 fixed and 20 still open. Almost all of the time is pip installing
@@ -315,6 +315,49 @@ Useful flags: `--fail-on P1` (exit 1 for CI gates), `--no-git` (copy mode),
 `--keep` (keep the workspace), `--no-docker`, `--no-images`, `--no-syft`,
 `--json`, `--sbom`.
 
+### Kept, applied unverified, rolled back
+
+Every group that apply tries ends in one of three states, and the plan, the
+report, the exit summary, the OpenVEX file and the action outputs keep them
+apart:
+
+| state | meaning |
+|---|---|
+| kept | every verification step passed and at least one of them exercised the changed file |
+| applied, unverified | the steps that ran passed, but none of them reads the changed file |
+| rolled back | a step failed; the files were restored and the fallback, if any, was tried |
+
+Passing tests say nothing about a file the tests never read. A Dockerfile is
+exercised only by the container smoke check of that Dockerfile, so with
+`--no-docker`, without docker, or with `"smoke": {"enabled": false}` a base
+image group is applied, unverified. The same holds for a `package.json` that
+apply does not install: it runs npm only for a `package.json` at the root of
+a Node project, so npm `overrides` in a JavaScript app below a Python project
+are applied, unverified. `rollguard plan` says so in advance on a
+`verification:` line. An unverified group is committed on the remediation
+branch with `[applied, unverified]` in the subject and appears in the report
+with its diff, but `--write` does not copy it into your tree, and OpenVEX
+`fixed` statements that depend on it carry a `status_notes` line.
+
+Base images stay in their release line. The line is the first two numbers of
+the tag (`python:3.12`, `alpine:3.21`). `3.14.10-slim` moves to
+`3.14.11-slim` as a low risk group. A floating tag such as `python:3.12`
+already follows its line on every rebuild, so `3.15` is deferred as a human
+decision; with `"policy": {"allow_image_line_change": true}` it is planned as
+a risky group instead. A `FROM python:${PY_VERSION}` line is never rewritten
+to a literal: Rollguard edits the `ARG PY_VERSION=` default when the tag can
+be expressed that way, and defers with the reason when it cannot.
+
+Tests never run in the interpreter Rollguard itself runs in. For a Python
+project, or any command that uses `{python}`, apply creates
+`.rollguard-venv` in the workspace and puts it first on `PATH`. With
+`"install": false` the environment is still created and left empty, so a test
+command that installs its own packages writes into the workspace. If the
+environment cannot be created the step fails and nothing runs. Use
+`{python}` rather than a bare `python` in commands: on Windows a bare name
+can still resolve to the host interpreter. The test command may run for
+`"test_timeout"` seconds (default 1800, or `--test-timeout` on apply).
+
 ### Configuration: rollguard.json
 
 ```json
@@ -322,12 +365,14 @@ Useful flags: `--fail-on P1` (exit 1 for CI gates), `--no-git` (copy mode),
   "name": "flask-demo",
   "internet_facing": true,
   "test_command": null,
+  "test_timeout": 1800,
+  "install": true,
   "behaviour_command": ["{python}", "behaviour.py"],
   "behaviour_must_match": false,
   "install_requirements": null,
   "smoke": {"enabled": "auto", "port": 8080, "path": "/health", "expect_status": 200},
   "constraints": {"requests": "<3"},
-  "policy": {"defer_unreachable_major": true, "allow_major": true},
+  "policy": {"defer_unreachable_major": true, "allow_major": true, "allow_image_line_change": false},
   "ignore": []
 }
 ```
@@ -410,7 +455,8 @@ jobs:
 | `pull-request-base`, `token` | branch run on, `github.token` | used only when `open-pull-request` is `true` |
 
 Outputs: `findings`, `findings-remaining`, `findings-fixed`,
-`highest-priority`, `groups-planned`, `groups-kept`, `groups-rolled-back`,
+`highest-priority`, `groups-planned`, `groups-kept`, `groups-unverified`,
+`groups-rolled-back`,
 `report-dir`, `pull-request-urls`. The step also writes a job summary with
 the findings and groups.
 
@@ -452,7 +498,7 @@ published yet.
 python -m unittest -v
 ```
 
-132 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+151 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses

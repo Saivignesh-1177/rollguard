@@ -70,6 +70,7 @@ def trips(ev: dict | None, fail_on: str) -> bool:
 
 def totals(results: list[dict]) -> dict:
     t = {"findings": 0, "findings-remaining": 0, "findings-fixed": 0, "groups-planned": 0, "groups-kept": 0,
+         "groups-unverified": 0,
          "groups-rolled-back": 0, "highest-priority": ""}
     for r in results:
         ev = r["evidence"]
@@ -81,6 +82,7 @@ def totals(results: list[dict]) -> dict:
         t["findings-fixed"] += s.get("findings_fixed", 0)
         t["groups-planned"] += s.get("groups_planned", 0)
         t["groups-kept"] += s.get("groups_kept", 0)
+        t["groups-unverified"] += s.get("groups_unverified", 0)
         t["groups-rolled-back"] += s.get("groups_rolled_back", 0)
         for p in ORDER:
             if any(f.get("priority") == p for f in open_findings(ev)):
@@ -98,7 +100,8 @@ def summary_md(mode: str, results: list[dict], fail_on: str = "", top: int = 10)
     L = [f"## Rollguard {mode}", "", f"rollguard {__version__}, mode `{mode}`"
          + (f", failing on {fail_on} or higher" if fail_on else "") + ".", ""]
     if mode == "apply":
-        L += ["| path | found | groups kept | rolled back | fixed (rescan) | still open | result |", "|---|---|---|---|---|---|---|"]
+        L += ["| path | found | groups kept | applied, unverified | rolled back | fixed (rescan) | still open | result |",
+              "|---|---|---|---|---|---|---|---|"]
     elif mode == "plan":
         L += ["| path | components | findings | P1 | P2 | P3 | P4 | groups planned | deferred |", "|---|---|---|---|---|---|---|---|---|"]
     else:
@@ -111,7 +114,8 @@ def summary_md(mode: str, results: list[dict], fail_on: str = "", top: int = 10)
         s, bp = ev["summary"], ev["summary"]["by_priority"]
         if mode == "apply":
             state = f"aborted: {s['aborted']}" if s.get("aborted") else (r["error"] or "ok")
-            L.append(f"| `{_cell(r['path'])}` | {s['findings']} | {s.get('groups_kept', 0)} | {s.get('groups_rolled_back', 0)} | "
+            L.append(f"| `{_cell(r['path'])}` | {s['findings']} | {s.get('groups_kept', 0)} | "
+                     f"{s.get('groups_unverified', 0)} | {s.get('groups_rolled_back', 0)} | "
                      f"{s.get('findings_fixed', 'n/a')} | {s.get('findings_remaining', 'n/a')} | {_cell(state)} |")
         else:
             row = f"| `{_cell(r['path'])}` | {s['components']} | {s['findings']} | {bp['P1']} | {bp['P2']} | {bp['P3']} | {bp['P4']} |"
@@ -146,7 +150,9 @@ def pr_body(r: dict) -> str:
     s = ev["summary"]
     L = [f"Rollguard applied {s.get('groups_kept', 0)} upgrade group(s) under `{r['path']}` and kept only those that passed "
          "install and the project's tests in a separate worktree. "
-         f"{s.get('groups_rolled_back', 0)} group(s) failed verification and were rolled back.", "",
+         f"{s.get('groups_rolled_back', 0)} group(s) failed verification and were rolled back."
+         + (f" {s['groups_unverified']} group(s) are on this branch as applied, unverified: no test or smoke check "
+            "exercised the files they change, so review those by hand." if s.get("groups_unverified") else ""), "",
          f"- findings before: {s['findings']}", f"- fixed, confirmed by a rescan: {s.get('findings_fixed', 'n/a')}",
          f"- still open: {s.get('findings_remaining', 'n/a')}", "", "| group | change | outcome | why |", "|---|---|---|---|"]
     L += [f"| {g['group']} | {_cell(g['title'])} | {g['outcome']} | {_cell(g.get('reason', ''))[:300]} |"
@@ -207,7 +213,7 @@ def main(env: dict | None = None) -> int:
     branches = []
     for r in results:
         ap = (r["evidence"] or {}).get("apply") or {}
-        if ap.get("branch") and any(g["outcome"] == "kept" and g.get("commit") for g in ap.get("groups", [])):
+        if ap.get("branch") and any(g["outcome"] in ("kept", "unverified") and g.get("commit") for g in ap.get("groups", [])):
             body = Path(r["report_dir"]) / "pr-body.md"
             body.write_text(pr_body(r), encoding="utf-8")
             branches.append(f"{ap['branch']}\t{body}\t{r['path']}")

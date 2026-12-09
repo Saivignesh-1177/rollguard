@@ -4,6 +4,8 @@
   found no path to the package. The impact statement names the method, so a
   reader knows this is a static import check and not a call graph proof.
 - fixed when a verified group upgraded the package (product = the new version).
+  When the group was applied but nothing verified it, the statement carries a
+  status_notes line saying so.
 - affected + action_statement for everything else (deferred, rolled back).
 """
 from __future__ import annotations
@@ -23,11 +25,14 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
     """residual: ScanResult of the remediated workspace, the ground truth for 'fixed'."""
     fixed: dict[tuple[str, str], tuple[str, set]] = {}
     rolled: dict[str, str] = {}
+    unverified: dict[str, str] = {}
     if apply_result is not None:
         for gr in apply_result.groups:
             for ch in gr.changes:
-                if gr.outcome == "kept":
+                if gr.outcome in ("kept", "unverified"):
                     fixed[(ch["package"], ch["current"])] = (ch["target"], set(ch["remaining"]))
+                    if gr.outcome == "unverified":
+                        unverified[ch["package"]] = gr.reason
                 else:
                     rolled.setdefault(ch["package"], gr.reason)
     product = f"pkg:generic/{project}"
@@ -52,6 +57,11 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
         if gone and target and target != f.version:
             st["products"] = [{"@id": product, "subcomponents": [{"@id": sub.replace("@" + f.version, "@" + target)}]}]
             st["status"] = "fixed"
+            gap = unverified.get(f.package) or (f.kind == "os-package" and next(
+                (why for pkg, why in unverified.items() if f.image.startswith(pkg.removeprefix("library/") + ":")), ""))
+            if gap:
+                st["status_notes"] = f"Applied, unverified: {gap}. The rescan no longer matches the advisory, but " \
+                                     f"no test or smoke check exercised the change."
         elif f.reach["status"] == "not-imported":
             st["products"] = [{"@id": product, "subcomponents": [{"@id": sub}]}]
             st["status"] = "not_affected"

@@ -9,7 +9,10 @@ Workspace modes:
         groups are rolled back from in-memory file snapshots.
 
 The original working tree is only touched with --write, and only after every
-kept group has passed verification.
+kept group has passed verification. A group whose files nothing in the
+verification exercised (a Dockerfile without the container smoke check, a
+package.json the tests never install) is "unverified": it stays on the branch
+and in the report as applied, unverified, and --write does not copy it.
 """
 from __future__ import annotations
 
@@ -100,7 +103,7 @@ class GroupResult:
     group: str
     title: str
     risk: str
-    outcome: str                         # kept | rolled-back | skipped
+    outcome: str                         # kept | unverified | rolled-back
     changes: list[dict]
     verification: dict | None = None
     reason: str = ""
@@ -132,6 +135,32 @@ def _touched(g: planmod.Group, project: Path) -> list[str]:
     return sorted(rels)
 
 
+def unverified_reason(g: planmod.Group, ver: Verifier, v: Verification) -> str:
+    """Why a group that passed every step that ran still was not checked, or "" when it was.
+
+    Passing the project's tests says nothing about a file those tests never read. A Dockerfile is
+    exercised only by the container smoke check of that Dockerfile; a package.json only when apply
+    ran npm install and the tests for it, which it does for one at the project root of a Node project.
+    """
+    ran = {s.name for s in v.steps}
+    gaps = []
+    for ch in g.changes:
+        if ch.ecosystem == "docker":
+            if ch.source != ver.cfg["smoke"].get("dockerfile", "Dockerfile"):
+                gaps.append(f"{ch.source} is not the Dockerfile the container smoke check builds")
+            elif "smoke" not in ran:
+                gaps.append(f"{ch.source} is exercised only by the container smoke check, which did not run "
+                            f"({ver.smoke_off})")
+        elif ch.ecosystem == "npm":
+            pj = (Path(ch.source).parent / "package.json").as_posix()
+            if ver.kind != "node" or Path(ch.source).parent != Path("."):
+                gaps.append(f"{pj} is not installed or tested by apply (it runs npm only for a package.json at the "
+                            f"root of a Node project)")
+            elif not ran & {"install", "tests"}:
+                gaps.append(f"neither npm install nor the tests ran for {pj}")
+    return "; ".join(dict.fromkeys(gaps))
+
+
 def _try(ws: Workspace, ver: Verifier, g: planmod.Group, baseline_out: str | None, log) -> GroupResult:
     t0 = time.perf_counter()
     rels = _touched(g, ws.project)
@@ -145,9 +174,13 @@ def _try(ws: Workspace, ver: Verifier, g: planmod.Group, baseline_out: str | Non
     gr = GroupResult(group=g.id, title=g.title, risk=g.risk, outcome="kept", changes=[c.__dict__ for c in g.changes],
                      verification=v.to_dict(), files=rels, diff=diff)
     if v.ok:
-        gr.commit = ws.commit(rels, f"rollguard {g.id}: {g.title}\n\n" + "\n".join(
-            f"{c.package} {c.current} -> {c.target}; clears {', '.join(c.clears) or 'none'}" for c in g.changes))
-        log(f"  {g.id} kept" + (f" ({gr.commit})" if gr.commit else ""))
+        gap = unverified_reason(g, ver, v)
+        if gap:
+            gr.outcome, gr.reason = "unverified", gap
+        gr.commit = ws.commit(rels, f"rollguard {g.id}: {g.title}" + (" [applied, unverified]" if gap else "") + "\n\n"
+                              + "\n".join(f"{c.package} {c.current} -> {c.target}; clears {', '.join(c.clears) or 'none'}"
+                                          for c in g.changes) + (f"\n\nNot verified: {gap}" if gap else ""))
+        log(f"  {g.id} " + (f"applied, unverified: {gap}" if gap else "kept") + (f" ({gr.commit})" if gr.commit else ""))
     else:
         bad = v.failed_step
         gr.outcome = "rolled-back"
@@ -195,8 +228,11 @@ def run_apply(root: Path, cfg: dict, the_plan: planmod.Plan, write: bool = False
                 res.groups.append(_try(ws, ver, g, baseline_out, log))
                 the_plan.groups.append(g)
         kept = sorted({f for gr in res.groups if gr.outcome == "kept" for f in gr.files})
+        held = sorted({f for gr in res.groups if gr.outcome == "unverified" for f in gr.files} - set(kept))
         if after is not None:
             after(ws.project)
+        if write and held:
+            log(f"--write: not copying {len(held)} file(s) changed only by unverified groups: {', '.join(held)}")
         if write and kept:
             for rel in kept:
                 src = ws.project / rel
