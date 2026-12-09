@@ -1,0 +1,199 @@
+# Field trial candidates for .github/workflows/trials.yml.
+#
+# Criteria, all checked with `gh api` on 2026-12-08:
+#   - public, permissive license (MIT, BSD, Apache-2.0, AFL-3.0)
+#   - pushed to in the last six months
+#   - Python, with tests that run on a stock ubuntu runner (no database or other service)
+#   - a pinned manifest SUTURE reads: `==` pins in requirements*.txt, or a uv.lock
+#   - moderate size: a shallow checkout and a test run fit in the job's 60 minutes
+#
+# Fields: repo, ref (default branch), path (project directory in the checkout), manifest,
+# license, stars and pushed (as of the check), test (bash, run inside the trial venv
+# with $PY set to its interpreter), why.
+#
+# The test commands follow each project's CI or tox config, simplified to one command.
+# They have not been run yet: the first trial run will show which need fixing, and a
+# red baseline is reported as such, not as a SUTURE result.
+#
+# Nothing here is ever pushed to, commented on, or opened against these projects.
+candidates:
+  - repo: encode/httpx
+    ref: master
+    path: .
+    manifest: requirements.txt (15 of 16 lines pinned, plus -e .)
+    license: BSD-3-Clause
+    stars: 16074
+    pushed: 2026-11-26
+    test: '"$PY" -m pytest -q -p no:cacheprovider tests'
+    why: Widely used HTTP client whose dev pins are all exact; small test suite with no services.
+  - repo: boto/boto3
+    ref: develop
+    path: .
+    manifest: requirements-dev-lock.txt (hashed lock), requirements-dev.txt
+    license: Apache-2.0
+    stars: 9952
+    pushed: 2026-12-08
+    test: '"$PY" -m pip install -q -e . && "$PY" -m pytest -q tests/unit'
+    why: Hash-pinned lock file; tests how SUTURE handles --hash lines and a pip-compile lock.
+  - repo: boto/s3transfer
+    ref: develop
+    path: .
+    manifest: requirements-dev-lock.txt, requirements-dev.txt (7 of 10 pinned)
+    license: Apache-2.0
+    stars: 240
+    pushed: 2026-12-08
+    test: '"$PY" -m pip install -q -e . && "$PY" -m pytest -q tests/unit'
+    why: Small sibling of boto3 with the same lock layout; fast unit tests.
+  - repo: aws/chalice
+    ref: master
+    path: .
+    manifest: requirements-dev.txt (62 of 62 pinned), requirements-test.txt (24 of 24)
+    license: Apache-2.0
+    stars: 11064
+    pushed: 2026-11-11
+    test: '"$PY" -m pip install -q -r requirements-test.txt -e . && "$PY" -m pytest -q tests/unit'
+    why: Fully pinned pip-compile output across two files; serverless framework, cloud adjacent.
+  - repo: jertel/elastalert2
+    ref: master
+    path: .
+    manifest: requirements-dev.txt (11 of 12 pinned, -r requirements.txt)
+    license: Apache-2.0
+    stars: 1142
+    pushed: 2026-12-05
+    test: '"$PY" -m pytest -q tests'
+    why: Alerting tool used by security teams; mixes exact pins and ranges, and an -r include.
+  - repo: home-assistant/supervisor
+    ref: main
+    path: .
+    manifest: requirements.txt (27 of 27 pinned), requirements_tests.txt (15 of 15)
+    license: Apache-2.0
+    stars: 2274
+    pushed: 2026-12-08
+    test: '"$PY" -m pip install -q -r requirements_tests.txt && "$PY" -m pytest -q tests'
+    why: Fully pinned, Renovate-maintained, async service; shows what SUTURE adds over an existing bot.
+  - repo: healthchecks/healthchecks
+    ref: master
+    path: .
+    manifest: requirements.txt (15 of 15 pinned)
+    license: BSD-3-Clause
+    stars: 10595
+    pushed: 2026-12-07
+    test: '"$PY" manage.py test'
+    why: Django app with pinned deps; tests run on SQLite with Django's own runner.
+  - repo: CTFd/CTFd
+    ref: master
+    path: .
+    manifest: requirements.txt (69 of 69 pinned), uv.lock
+    license: Apache-2.0
+    stars: 6943
+    pushed: 2026-12-07
+    test: '"$PY" -m pip install -q -U "pip>=25.1" && "$PY" -m pip install -q --group dev && "$PY" -m pytest -q -p no:randomly tests'
+    why: Flask app with a long fully pinned list; security community project.
+  - repo: hacs/integration
+    ref: main
+    path: .
+    manifest: requirements_base.txt, requirements_test.txt (8 of 10 pinned)
+    license: MIT
+    stars: 7906
+    pushed: 2026-12-08
+    test: '"$PY" -m pip install -q -r requirements_test.txt && "$PY" -m pytest -q tests'
+    why: Several requirements_*.txt files chained with --requirement; heavy test dependencies.
+  - repo: pennersr/django-allauth
+    ref: main
+    path: .
+    manifest: requirements-dev.txt (9 of 26 pinned, plus -e .[extras])
+    license: MIT
+    stars: 10391
+    pushed: 2026-12-04
+    test: '"$PY" -m pytest -q allauth'
+    why: Authentication library with partial pins; tests how unpinned lines are reported.
+  - repo: jupyterhub/repo2docker
+    ref: main
+    path: .
+    manifest: requirements.txt (17 of 17 pinned, pip-compile)
+    license: BSD-3-Clause
+    stars: 1741
+    pushed: 2026-12-07
+    test: '"$PY" -m pip install -q -e . pytest && "$PY" -m pytest -q tests/unit'
+    why: Compiled lock in requirements.txt; unit tests run without Docker.
+  - repo: django-commons/django-axes
+    ref: master
+    path: .
+    manifest: requirements.txt (11 of 12 pinned, plus -e .)
+    license: MIT
+    stars: 1711
+    pushed: 2026-12-08
+    test: '"$PY" -m pytest -q tests'
+    why: Security-focused Django plugin (login lockout); pytest-django config in pyproject.toml.
+  - repo: Yelp/paasta
+    ref: master
+    path: .
+    manifest: requirements.txt (119 of 119 pinned), requirements-dev.txt
+    license: Apache-2.0
+    stars: 1738
+    pushed: 2026-12-08
+    test: '"$PY" -m pip install -q -r requirements-dev.txt -e . && "$PY" -m pytest -q tests'
+    why: Largest pinned list in the set; platform tooling, close to cloud engineering work.
+  - repo: python/miss-islington
+    ref: main
+    path: .
+    manifest: requirements.txt (9 of 9 pinned)
+    license: Apache-2.0
+    stars: 116
+    pushed: 2026-12-01
+    test: '"$PY" -m pip install -q -r dev-requirements.txt && "$PY" -m pytest -q tests'
+    why: Small CPython bot service; fast tests, short pinned list.
+  - repo: python/bedevere
+    ref: main
+    path: .
+    manifest: requirements.txt (13 of 13 pinned)
+    license: Apache-2.0
+    stars: 142
+    pushed: 2026-12-04
+    test: '"$PY" -m pip install -q -r dev-requirements.txt && "$PY" -m pytest -q tests'
+    why: Same shape as miss-islington with a different dependency set (aiohttp, gidgethub).
+  - repo: python/blurb_it
+    ref: main
+    path: .
+    manifest: requirements.txt (5 of 5 pinned)
+    license: Apache-2.0
+    stars: 35
+    pushed: 2026-12-01
+    test: '"$PY" -m pip install -q -r dev-requirements.txt && "$PY" -m pytest -q tests'
+    why: Smallest web app in the set; a quick check of the whole loop.
+  - repo: pypa/bandersnatch
+    ref: main
+    path: .
+    manifest: requirements.txt (9 of 9 pinned), requirements_test.txt (16 of 16)
+    license: AFL-3.0
+    stars: 561
+    pushed: 2026-12-09
+    test: '"$PY" -m pip install -q -r requirements_test.txt -e . && "$PY" -m pytest -q src/bandersnatch/tests'
+    why: PyPI mirror client from PyPA; two fully pinned files.
+  - repo: Kludex/starlette
+    ref: main
+    path: .
+    manifest: uv.lock
+    license: BSD-3-Clause
+    stars: 12909
+    pushed: 2026-12-02
+    test: '"$PY" -m pip install -q -U "pip>=25.1" && "$PY" -m pip install -q --group dev -e . && "$PY" -m pytest -q tests'
+    why: uv.lock project. SUTURE reads the lock but does not edit it, so this measures scan accuracy and the deferral path.
+  - repo: fastapi/fastapi
+    ref: master
+    path: .
+    manifest: uv.lock
+    license: MIT
+    stars: 105374
+    pushed: 2026-12-09
+    test: '"$PY" -m pip install -q -U "pip>=25.1" && "$PY" -m pip install -q --group tests -e . && "$PY" -m pytest -q tests'
+    why: Large, popular framework that uses uv.lock and dependency groups; same deferral check as starlette.
+  - repo: duo-labs/py_webauthn
+    ref: master
+    path: .
+    manifest: uv.lock
+    license: BSD-3-Clause
+    stars: 1083
+    pushed: 2026-12-09
+    test: '"$PY" -m pip install -q -e . && "$PY" -m unittest discover -s tests'
+    why: Small security library with unittest tests; the uv.lock case with the fewest moving parts.
