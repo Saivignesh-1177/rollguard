@@ -1,4 +1,4 @@
-"""Command line: python -m suture {scan,plan,apply,report,db} ..."""
+"""Command line: suture {quickstart,scan,plan,apply,report,db} ... (or python -m suture ...)"""
 from __future__ import annotations
 
 import argparse
@@ -19,8 +19,11 @@ def default_cache() -> Path:
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "suture"
 
 
-def _common(p: argparse.ArgumentParser) -> None:
-    p.add_argument("path", type=Path, help="project directory")
+def _common(p: argparse.ArgumentParser, optional_path: bool = False) -> None:
+    if optional_path:
+        p.add_argument("path", type=Path, nargs="?", default=Path("."), help="project directory (default: current directory)")
+    else:
+        p.add_argument("path", type=Path, help="project directory")
     p.add_argument("--config", help="path to suture.json (default: <path>/suture.json)")
     p.add_argument("--cache", type=Path, default=None, help="HTTP response cache directory (default ~/.cache/suture)")
     p.add_argument("--offline", action="store_true", help="never touch the network; use only the cache and --osv-db")
@@ -58,6 +61,53 @@ def cmd_scan(a) -> int:
         limit = order.index(a.fail_on)
         if any(order.index(f.priority) <= limit for f in res.findings):
             return 1
+    return 0
+
+
+def cmd_quickstart(a) -> int:
+    """Read-only first look: scan and plan, with base image inspection and syft switched off."""
+    a.no_syft = a.no_images = True
+    root = a.path.resolve()
+    print(f"suture {__version__} quickstart: read-only scan and plan of {root}")
+    print("Nothing is installed, executed or changed. " + (
+        "Offline: only the local cache is read." if a.offline else
+        "Package names go to OSV and PyPI or npm, advisory ids to FIRST EPSS, and the CISA KEV list is downloaded."))
+    print()
+    _, _, fetcher, res = _scan(a)
+    if not res.components:
+        print("No manifest found here. suture reads requirements*.txt, poetry.lock, uv.lock, pyproject.toml, "
+              "package-lock.json, package.json, go.mod and Dockerfile FROM lines.")
+        print("Run it from the project root, or pass the directory: suture quickstart path/to/project")
+        return 0
+    sources: dict[str, list] = {}
+    for c in res.components:
+        sources.setdefault(c.source, []).append(c)
+    print("manifests read:")
+    for src, comps in sorted(sources.items()):
+        pinned = sum(1 for c in comps if c.version)
+        print(f"  {src}: {len(comps)} entries, {pinned} pinned")
+    unpinned = sum(1 for c in res.components if c.ecosystem != "docker" and not c.version)
+    if unpinned:
+        print(f"  {unpinned} entries have no exact version and cannot be matched to advisories")
+    print()
+    if not res.findings:
+        print(f"No known advisories match the {len(res.components)} components read. Nothing to plan.")
+        return 0
+    print(f"findings (top {min(a.top, len(res.findings))} of {len(res.findings)}, highest score first):")
+    for f in res.findings[:a.top]:
+        print(f"  {f.priority} {f.score:3d}  {f.id:22s} {f.package} {f.version}  [{f.reach['status']}]"
+              f"{'  KEV' if f.kev else ''}")
+    print(f"{len(res.components)} components, {len(res.findings)} findings, {res.seconds}s")
+    print()
+    print(planmod.plan_text(planmod.build_plan(res, fetcher)))
+    print()
+    where = "." if a.path == Path(".") else str(a.path)
+    print("next steps:")
+    print(f"  suture scan {where} --explain    every finding with the reasoning behind its score")
+    print(f"  suture report {where}            report.md, evidence.json, OpenVEX and SBOM; still changes nothing")
+    print(f"  suture apply {where}             apply each group in a separate workspace, run your tests, roll back")
+    print("                              failures; your tree is untouched unless you add --write")
+    print("apply installs dependencies and runs the project's tests, so use it on code you trust.")
     return 0
 
 
@@ -122,6 +172,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="suture", description="safe vulnerability remediation")
     ap.add_argument("--version", action="version", version=f"suture {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    q = sub.add_parser("quickstart", help="first look at a project: read-only scan and plan, changes nothing")
+    _common(q, optional_path=True)
+    q.add_argument("--top", type=int, default=10, help="how many findings to list (default 10)")
+    q.set_defaults(fn=cmd_quickstart)
 
     s = sub.add_parser("scan", help="inventory, match advisories, score and explain")
     _common(s)
