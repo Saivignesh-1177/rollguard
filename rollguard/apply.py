@@ -170,7 +170,8 @@ def _try(ws: Workspace, ver: Verifier, g: planmod.Group, baseline_out: str | Non
     for rel, text in new.items():
         (ws.project / rel).write_text(text, encoding="utf-8", newline="")
     log(f"  {g.id} {g.title}: applied, verifying")
-    v: Verification = ver.run(baseline_behaviour=baseline_out, with_smoke=True, changes=g.changes)
+    v: Verification = ver.run(baseline_behaviour=baseline_out, with_smoke=True, changes=g.changes,
+                              resolve=g.coupled)
     gr = GroupResult(group=g.id, title=g.title, risk=g.risk, outcome="kept", changes=[c.__dict__ for c in g.changes],
                      verification=v.to_dict(), files=rels, diff=diff)
     if v.ok:
