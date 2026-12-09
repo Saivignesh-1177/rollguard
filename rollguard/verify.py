@@ -163,6 +163,38 @@ class Verifier:
                  self.project, 300)
         return str(out) if r.ok else r
 
+    def relock_poetry(self, by_lock: dict[str, list]) -> StepResult:
+        """Regenerate poetry.lock with `poetry update --lock <packages>` and check every package moved far enough.
+
+        --lock rewrites only the lock file: nothing is installed. Poetry picks the newest version the
+        constraints in pyproject.toml allow, so the result can be newer than the planned target but
+        never outside what the project declares; a package left below the target fails the step.
+        """
+        poetry = shutil.which("poetry")
+        if not poetry:
+            return StepResult("relock", False, 0.0, "poetry is not installed, so poetry.lock cannot be regenerated")
+        last = None
+        for lock, chs in sorted(by_lock.items()):
+            names = list(dict.fromkeys(ch.package for ch in chs))
+            last = _run("relock", [poetry, "update", "--lock", "--no-interaction", *names], (self.project / lock).parent, 900)
+            if not last.ok:
+                return last
+            have: dict[str, set] = {}
+            for c in sbom.parse_poetry_lock(self.project / lock, self.project):
+                if c.version:
+                    have.setdefault(sbom.normalize_pypi(c.name), set()).add(c.version)
+            moved = []
+            for ch in chs:
+                got = have.get(sbom.normalize_pypi(ch.package), set())
+                if not got or any(versions.compare("PyPI", v, ch.target) < 0 for v in got):
+                    last.ok = False
+                    last.detail = (f"poetry update left {ch.package} at {', '.join(sorted(got)) or 'no version'} in {lock}, "
+                                   f"below {ch.target}; a constraint in pyproject.toml or of another package holds it there")
+                    return last
+                moved.append(f"{ch.package} {', '.join(sorted(got))}")
+            last.detail += f"; {lock} now has " + ", ".join(moved)
+        return last
+
     def relock(self, changes) -> StepResult | None:
         """Regenerate uv.lock for the changes that need it and check the lock moved where the plan said.
 
@@ -176,6 +208,11 @@ class Verifier:
                 by_lock.setdefault(lock, []).append(ch)
         if not by_lock:
             return None
+        poetry_locks = {lk: by_lock.pop(lk) for lk in sorted(by_lock) if Path(lk).name == "poetry.lock"}
+        if poetry_locks:
+            done = self.relock_poetry(poetry_locks)
+            if not done.ok or not by_lock:
+                return done
         uv = shutil.which("uv")
         if not uv:
             return StepResult("relock", False, 0.0, "uv is not installed, so uv.lock cannot be regenerated")

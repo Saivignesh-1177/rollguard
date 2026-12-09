@@ -532,7 +532,10 @@ consistent:
   command; apply rolls the group back if uv refuses or leaves the old version.
   Without `uv` on PATH the entry is deferred with that command as the reason.
   A pin in `pyproject.toml` is never edited next to a `uv.lock` that cannot be
-  regenerated. `poetry.lock` entries are deferred; Rollguard does not run Poetry.
+  regenerated.
+- `poetry.lock` entries are upgraded with `poetry update --lock <package>`
+  when `poetry` is on PATH (see "Partial fixes and Poetry locks" below);
+  without it they are deferred with that command as the reason.
 - Deferral reasons name the lock file and the real parent ("locked in uv.lock
   (pulled in by flask)"); npm wording is only used for npm packages.
 
@@ -654,6 +657,38 @@ by interpolation into a shell line. Copyable workflows are in
 requests, read-only) and `rollguard-apply-pr.yml` (weekly apply that opens one
 pull request in your repository). This repository tests the action against
 the bundled demos in [.github/workflows/action-test.yml](.github/workflows/action-test.yml).
+
+### Partial fixes and Poetry locks
+
+**Partial fixes.** When the chosen version does not clear every advisory of
+its package (the same-major fallback after a failed major, or a version held
+back by another pin), the plan, the report and the evidence say exactly what
+is left: which advisories the new version still has, the next version that
+clears them, and why that one was not chosen.
+
+```text
+   protobuf 3.20.1 -> 3.20.3 (patch); clears 3, leaves 1
+      partial fix: 3.20.3 still has GHSA-xxxx; the next version that clears it is 5.29.5
+      (major from 3.20.1); not chosen because it is a major upgrade, which is planned as
+      its own risky group or deferred by policy
+```
+
+report.md gets a "Partial fixes" table for kept groups, and each change in
+`evidence.json` carries `partial: {next_version, bump, why_not}`.
+
+**Poetry locks.** With `poetry` on PATH an entry of `poetry.lock` is planned
+as a lock change: apply runs `poetry update --lock --no-interaction <package>`
+in the lock's directory (the lock is rewritten, nothing is installed) and
+checks that the package is now at or above the planned version. Poetry picks
+the newest version the constraints in `pyproject.toml` allow, so the result
+can be newer than the planned minimum but never outside what the project
+declares. If poetry fails or leaves the package below the target, the group
+is rolled back. A fix that needs a major upgrade is deferred with the reason:
+`poetry update` does not leave a caret constraint, so raise the constraint
+yourself. Rollguard's install step does not read `poetry.lock`, so the group
+is applied, unverified unless your `test_command` runs poetry (for example
+`["bash", "-c", "poetry install && poetry run pytest"]`). Without poetry the
+entry is deferred with the command to run.
 
 ## Field trials
 
