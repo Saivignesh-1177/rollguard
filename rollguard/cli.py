@@ -38,6 +38,10 @@ def _common(p: argparse.ArgumentParser, optional_path: bool = False) -> None:
                    help="plan major upgrades of packages nothing imports (test runners, linters, build tools) as "
                         "their own risky groups, verified by the tests and rolled back on failure, in place of "
                         "deferring them by policy")
+    p.add_argument("--transitive-major", action="store_true",
+                   help="override transitive npm packages to a clean version in a newer major line when none "
+                        "exists in their own, as one risky group per package.json: npm has to accept the lock, "
+                        "the tests decide, and a failure rolls it back")
     p.add_argument("--no-default-excludes", action="store_true",
                    help="scan every directory; only .git, node_modules, virtualenvs and build output are skipped")
 
@@ -50,6 +54,8 @@ def _scan(a):
         cfg["scan"]["default_excludes"] = False
     if a.dev_major:
         cfg["policy"]["dev_major"] = True
+    if a.transitive_major:
+        cfg["policy"]["transitive_major"] = True
     fetcher = Fetcher(a.cache or default_cache(), offline=a.offline)
     res = run_scan(root, cfg, fetcher, osv_db=a.osv_db, use_syft=False if a.no_syft else None,
                    scan_images=False if a.no_images else None)

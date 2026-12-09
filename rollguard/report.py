@@ -133,6 +133,8 @@ def markdown(ev: dict) -> str:
             L.append("")
             if any(c.get("lane") == "dev-major" for c in g["changes"]):
                 L.append(f"- {planmod.DEV_MAJOR}.")
+            if any(c.get("lane") == "transitive-major" for c in g["changes"]):
+                L.append(f"- {planmod.TRANSITIVE_MAJOR}.")
             for c in g["changes"]:
                 L.append(f"- {c['package']} {c['current']} -> {c['target']} ({c['bump']}): clears {len(c['clears'])}, "
                          f"leaves {len(c['remaining'])}. {c['reason']}.")
@@ -189,6 +191,16 @@ def markdown(ev: dict) -> str:
             L += [f"{held} of these are major upgrades of packages the import scan found no path to, deferred by "
                   "policy. `--dev-major` (or `policy.dev_major` in rollguard.json) plans each as its own risky "
                   "group: the project's tests run with it and a failure rolls it back.", ""]
+        lane = sum(1 for d in ev["plan"]["deferred"] if "--transitive-major" in d["reason"])
+        if lane:
+            L += [f"{lane} of these are transitive npm packages whose only clean version is a major jump. "
+                  "`--transitive-major` (or `policy.transitive_major` in rollguard.json) overrides each to that "
+                  "version in one risky group per package.json: npm has to accept the regenerated lock, the tests "
+                  "configured for that package.json decide, and a failure rolls it back.", ""]
+        nofix = sum(1 for d in ev["plan"]["deferred"] if d["reason"].startswith("no fixed version"))
+        if nofix:
+            L += [f"{nofix} of these have no fixed version: nothing published is clear of their advisories, so no "
+                  "upgrade or override can close them yet.", ""]
     if ev.get("residual_findings") is not None:
         L += ["## Still open after remediation", ""]
         if not ev["residual_findings"]:

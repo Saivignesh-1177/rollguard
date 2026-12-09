@@ -340,6 +340,43 @@ and its impact statement says the upgrade was tried and why it was undone.
 An imported package never enters the lane: its majors are planned as risky
 groups as before.
 
+### The transitive-major lane (opt in)
+
+A vulnerable npm package the project does not declare itself is fixed with an
+`overrides` entry, after the direct bumps. By default the override stays
+inside the major line of every installed copy, because the packages that pull
+it in were written for that line. That leaves a package open when its only
+clean version is in the next major (js-yaml 3, postcss 7, cross-spawn 6), or
+when copies from two major lines are installed and one override has to serve
+both. In the field trial that was about 110 advisories in one frontend.
+
+`rollguard apply . --transitive-major`, or `"policy": {"transitive_major":
+true}` in rollguard.json, plans those as well: one risky group of kind
+`transitive-major` per `package.json`, after that file's overrides inside the
+major line.
+
+- The target is the lowest version at or above the highest installed copy
+  that no advisory covers. An override names one version for every copy, so
+  it never goes below a copy that is already newer.
+- Why it is off by default: the override forces a parent onto a major it
+  does not declare. It can break at run time in ways no resolver sees.
+- What protects you: `npm install --package-lock-only --ignore-scripts`
+  regenerates the lock and has to accept every override; a refusal rolls the
+  group back, then each package is retried on its own, so one refused
+  override does not cost the others. A `package.json` at the root of a Node
+  project is then installed and tested like any group. A sub-project is
+  verified by its configured test or build command (`"subprojects"`, see "npm
+  sub-projects"); without one the group is reported as applied, unverified
+  and `--write` leaves it in the workspace.
+
+Without the lane, the deferral says what it would take: `the lowest version
+clear of these advisories is 4.1.1, a major jump from an installed copy
+(3.14.1, 4.1.0)`. A package with no clean version at all is not offered the
+lane. Its reason starts with `no fixed version:`, and a kept override that
+still leaves an advisory says whether a later version clears it (`partial
+fix: ... the next version that clears it is 7.1.0`) or that none is
+published.
+
 ### Scan scope
 
 A scan counts the manifests of the project, not of everything checked in next
@@ -707,13 +744,15 @@ published yet.
 The report breaks the fix rate down by what happened to each advisory: fixed
 (and how many of those came from groups applied without a test exercising
 them), rolled back with the package that failed, deferred by policy, blocked
-by other pins, unsupported ecosystem, no fixed version, partial fix, and
+by other pins, transitive dependency (a package another one pulls in, whose
+clean version is a major jump the overrides pass only makes in the
+transitive-major lane), unsupported ecosystem, no fixed version, partial fix, and
 separately the advisories in example and vendored folders the scan left out.
 Every advisory found is in exactly one category. `python trials/report.py
 render <artifacts> --previous <an earlier RESULTS.md>` adds a before and
 after table against a saved run. A candidate can opt in to what is off by
 default: `include` (directories outside the default scan scope, for example
-an example app with its own `package-lock.json`), `dev_major: true`, `tools:
+an example app with its own `package-lock.json`), `dev_major: true`, `transitive_major: true`, `tools:
 uv` and a larger `retries` budget; `trials/candidates.yml` documents each.
 
 ## Tests

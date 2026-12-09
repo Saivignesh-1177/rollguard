@@ -51,11 +51,12 @@ def write_config(cand: dict, path: Path) -> None:
         # {python} is replaced by the workspace venv's interpreter; bash sees it as $0.
         cfg["test_command"] = ["bash", "-c", 'PY="$0"; set -eu; ' + cand["test"], "{python}"]
     # opt-ins: a directory the default scope leaves out (an example app with its own lock), the
-    # dev-major lane, a larger retry budget for groups that fail and are split
+    # dev-major and transitive-major lanes, a larger retry budget for groups that fail and are split
     if cand.get("include"):
         cfg["scan"] = {"include": cand["include"].split()}
-    if str(cand.get("dev_major", "false")).lower() == "true":
-        cfg["policy"] = {"dev_major": True}
+    lanes = {k: True for k in ("dev_major", "transitive_major") if str(cand.get(k, "false")).lower() == "true"}
+    if lanes:
+        cfg["policy"] = lanes
     if cand.get("retries"):
         cfg["retry"] = {"max_attempts": int(cand["retries"])}
     path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
@@ -122,7 +123,11 @@ def summarize(result: dict, scan_ev: dict | None, plan_ev: dict | None, apply_ev
 DEFERRAL_CATEGORY = (       # first match wins; the text is what plan.py writes as the deferral reason
     ("deferred_policy", ("deferred by policy",)),
     ("blocked", ("no released version clears these advisories within the constraints", "co-upgrade not possible")),
-    ("unsupported", ("is not installed", "does not regenerate", "transitive dependency", "could not be edited in place",
+    ("no_fixed_version", ("no fixed version: ",)),
+    # a package another package pulls in: mostly npm packages whose clean version is a major jump, which
+    # the overrides pass makes only in the opt-in transitive-major lane. Not a lock Rollguard cannot handle.
+    ("transitive", ("transitive dependency",)),
+    ("unsupported", ("is not installed", "does not regenerate", "could not be edited in place",
                      "release line", "no newer tag", "build ARG", "`poetry update` does not make")),
 )
 
@@ -130,17 +135,20 @@ DEFERRAL_CATEGORY = (       # first match wins; the text is what plan.py writes 
 def categorize(ev: dict) -> tuple[dict, list[dict]]:
     """Put every advisory of one apply run into one category: ({category: count}, culprits).
 
-    Works from apply's evidence.json. "fixed" is the rescan's count. Each advisory still open is
+    Works from apply's evidence.json. "fixed" is the rescan's count: an advisory is still open when
+    the rescan finds it on the same package in the same manifest, at the old version or at the
+    version an upgrade moved the package to (the pairing rule of prioritize.reconcile). Each one is
     placed by the first rule that applies: its package's upgrade was rolled back; a kept upgrade
-    left this advisory on the new version (partial); the plan deferred the package (policy, blocked
-    by other pins, unsupported ecosystem); no fixed version is published; otherwise "other".
+    left this advisory on the new version (partial, or no fixed version when nothing published
+    clears it); the plan deferred the package (policy, blocked by other pins, no fixed version,
+    transitive dependency, unsupported ecosystem); no fixed version is published; otherwise "other".
     fixed + every open category = advisories found, so no advisory is counted twice or dropped.
     """
     s = ev.get("summary") or {}
     found = ev.get("findings") or []
     after = list(ev.get("residual_findings") or [])
     cat = {"advisories": len(found), "fixed": 0, "fixed_unverified": 0, "rolled_back": 0, "deferred_policy": 0,
-           "blocked": 0, "unsupported": 0, "no_fixed_version": 0, "partial": 0, "other": 0,
+           "blocked": 0, "transitive": 0, "unsupported": 0, "no_fixed_version": 0, "partial": 0, "other": 0,
            "new": s.get("new_findings_introduced") or 0, "excluded": None}
     scope = ev.get("scan_scope") or {}
     if scope.get("excluded_advisories"):
@@ -150,6 +158,7 @@ def categorize(ev: dict) -> tuple[dict, list[dict]]:
     groups = [g for g in ((ev.get("apply") or {}).get("groups") or []) if g.get("outcome") != "split"]
     state: dict[tuple, set] = {}        # (package, version before) -> outcomes of the groups that touched it
     leaves: dict[tuple, set] = {}       # (package, version before) -> advisories a kept change leaves open
+    nofix: dict[tuple, set] = {}        # the part of `leaves` that no published version clears
     for g in groups:
         for c in g.get("changes") or []:
             for v in str(c.get("current", "")).split(","):
@@ -157,28 +166,45 @@ def categorize(ev: dict) -> tuple[dict, list[dict]]:
                 state.setdefault(key, set()).add(g["outcome"])
                 if g["outcome"] in ("kept", "unverified"):
                     leaves.setdefault(key, set()).update(c.get("remaining") or [])
+                    if c.get("partial") and not c["partial"].get("next_version"):
+                        nofix.setdefault(key, set()).update(c.get("remaining") or [])
     deferred = {}
     for d in ((ev.get("plan") or {}).get("deferred") or []):
         deferred.setdefault((d["package"].lower(), d["version"]), d.get("reason", ""))
 
     def same(a: dict, b: dict) -> bool:
-        return (a["package"], a["version"], a["source"]) == (b["package"], b["version"], b["source"]) and \
+        return (a["package"].lower(), a["source"]) == (b["package"].lower(), b["source"]) and \
             bool(set(a.get("ids") or [a["id"]]) & set(b.get("ids") or [b["id"]]))
 
-    for f in found:
+    open_now: dict[int, dict] = {}      # index in found -> the rescan finding it is paired with
+    for i, f in enumerate(found):       # first the copies that did not move, so a moved copy cannot take their place
+        hit = next((r for r in after if same(f, r) and r["version"] == f["version"]), None)
+        if hit is not None:
+            after.remove(hit)
+            open_now[i] = hit
+    for i, f in enumerate(found):       # then the copies an upgrade moved to a version that still has the advisory
+        if i not in open_now:
+            hit = next((r for r in after if same(f, r)), None)
+            if hit is not None:
+                after.remove(hit)
+                open_now[i] = hit
+
+    for i, f in enumerate(found):
         key = (f["package"].lower(), f["version"])
-        hit = next((r for r in after if same(f, r)), None)
+        hit = open_now.get(i)
         if hit is None:
             cat["fixed"] += 1
             if "unverified" in state.get(key, set()) and "kept" not in state.get(key, set()):
                 cat["fixed_unverified"] += 1
             continue
-        after.remove(hit)
         outcomes = state.get(key, set())
         reason = deferred.get(key, "")
         if "rolled-back" in outcomes and not outcomes & {"kept", "unverified"}:
             cat["rolled_back"] += 1
-        elif set(f.get("ids") or [f["id"]]) & leaves.get(key, set()):
+        elif set(f.get("ids") or [f["id"]]) & nofix.get(key, set()):
+            cat["no_fixed_version"] += 1    # the best version was applied; nothing published clears this one
+        elif set(f.get("ids") or [f["id"]]) & leaves.get(key, set()) or \
+                (hit["version"] != f["version"] and outcomes & {"kept", "unverified"}):
             cat["partial"] += 1
         elif not f.get("fixed_in") and not outcomes:
             cat["no_fixed_version"] += 1

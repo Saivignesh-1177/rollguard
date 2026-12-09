@@ -31,6 +31,7 @@ CATEGORIES = (
     ("rolled_back", "rolled back"),
     ("deferred_policy", "deferred by policy"),
     ("blocked", "blocked by other pins"),
+    ("transitive", "transitive dependency"),
     ("unsupported", "unsupported ecosystem"),
     ("no_fixed_version", "no fixed version"),
     ("partial", "partial fix"),
@@ -74,12 +75,14 @@ def load_candidates(path: Path) -> list[dict]:
             raise ValueError(f"{c['repo']}: bad apt package list: {c['apt']!r}")
         if c.setdefault("install", "true") not in ("true", "false"):
             raise ValueError(f"{c['repo']}: install must be true or false: {c['install']!r}")
-        # opt-ins: directories the default scan scope leaves out, the dev-major lane, tools, retry budget
+        # opt-ins: directories the default scan scope leaves out, the dev-major and transitive-major lanes, tools, retry budget
         for d in c.setdefault("include", "").split():
             if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*", d):
                 raise ValueError(f"{c['repo']}: bad include directory: {d!r}")
         if c.setdefault("dev_major", "false") not in ("true", "false"):
             raise ValueError(f"{c['repo']}: dev_major must be true or false: {c['dev_major']!r}")
+        if c.setdefault("transitive_major", "false") not in ("true", "false"):
+            raise ValueError(f"{c['repo']}: transitive_major must be true or false: {c['transitive_major']!r}")
         if not set(c.setdefault("tools", "").split()) <= TOOLS:
             raise ValueError(f"{c['repo']}: tools may only name {', '.join(sorted(TOOLS))}: {c['tools']!r}")
         if not re.fullmatch(r"|[1-9]\d?", c.setdefault("retries", "")):
@@ -90,7 +93,7 @@ def load_candidates(path: Path) -> list[dict]:
 def matrix(cands: list[dict], only: str = "") -> list[dict]:
     want = {x.strip().lower() for x in only.split(",") if x.strip()}
     keep = ("repo", "ref", "path", "test", "slug", "python", "apt", "install", "include", "dev_major", "tools",
-            "retries")
+            "retries", "transitive_major")
     return [{k: c.get(k, "") for k in keep} for c in cands if not want or c["repo"].lower() in want]
 
 
@@ -157,7 +160,10 @@ def category_section(results: list[dict], order: list[str]) -> list[str]:
          "Every advisory found is in exactly one of the columns from *fixed* to *other*. *fixed* is confirmed by "
          "the rescan; *rolled back* its upgrade failed verification and was undone; *deferred by policy* a major "
          "upgrade of a package nothing imports; *blocked by other pins* a fixed version exists but another pin's "
-         "constraint forbids it and no co-upgrade was found; *unsupported ecosystem* a lock or manifest Rollguard "
+         "constraint forbids it and no co-upgrade was found; *transitive dependency* a package another package "
+         "pulls in that the project does not declare, left open because its clean version is a major jump for "
+         "an installed copy (npm overrides make that jump only in the opt-in transitive-major lane) or because "
+         "no file Rollguard edits declares it; *unsupported ecosystem* a lock or manifest Rollguard "
          "could not regenerate or edit here; *no fixed version* nothing published clears it; *partial fix* an "
          "upgrade was kept but this advisory is still on the new version. *fixed but unverified* is the part of "
          "*fixed* that came from groups applied without any test exercising them. *in excluded folders* counts "
@@ -322,7 +328,8 @@ def render(results: list[dict], cands: list[dict] | None = None, previous: dict 
         if ap:
             if ap.get("aborted"):
                 L += ["", f"Apply stopped: {ap['aborted']}"]
-            opted = [f"scan.include {c['include']}" if c.get("include") else "", "dev-major lane" if c.get("dev_major") == "true" else ""]
+            opted = [f"scan.include {c['include']}" if c.get("include") else "", "dev-major lane" if c.get("dev_major") == "true" else "",
+                     "transitive-major lane" if c.get("transitive_major") == "true" else ""]
             if any(opted):
                 L += ["", "Opted in for this candidate: " + ", ".join(o for o in opted if o) + "."]
             for g in ap.get("groups", []):

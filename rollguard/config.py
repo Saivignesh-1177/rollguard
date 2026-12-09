@@ -42,6 +42,8 @@ DEFAULTS: dict = {
         "defer_unreachable_major": True,
         "dev_major": False,       # plan majors of packages nothing imports (test runners, linters, build tools)
                                   # as their own risky "dev-major" groups in place of deferring them
+        "transitive_major": False,  # plan npm overrides that are a major jump for a transitive package, as
+                                  # their own risky "transitive-major" group per package.json
         "allow_major": True,
         "co_upgrade": True,       # move the pins a fix depends on, or is blocked by, in the same group
         "co_upgrade_max": 4,      # most pins one such group may move, the fixed package included
