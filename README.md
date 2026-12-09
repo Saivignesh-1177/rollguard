@@ -507,10 +507,27 @@ set when it has its own fix to make. Manifests that pin nothing differently
 count as installed together: there the same pin of the package being fixed
 moves in every file, in the same group.
 
+The pass knows what the rest of the plan does. Blocked fixes are solved
+first, and a dependent that has to move is tried at the version the plan
+already moves it to before the lowest-first search: filelock's fix needs a
+virtualenv that accepts filelock 4, and the virtualenv major the plan makes
+anyway is that release, so both go into one set with the distlib,
+platformdirs and packaging pins that virtualenv release needs. The
+lowest-first search reads at most 40 releases of one dependent, then the
+newest one; a deferral after that says how many releases were not checked
+and never claims that none exists. A planned upgrade whose own set cannot be
+worked out is still tried alone, and its reason says why.
+
+The same pin moving to the same target in two manifests that are installed
+together (`setuptools==80.10.1` in `requirements-bootstrap.txt` and in
+`requirements.txt`) is one change with two edit sites, in one group. It is
+kept or rolled back in both files, so the files never end up disagreeing and
+a file is not reported as verified while the same upgrade fails next to it.
+
 When there is no solution the fix is deferred with the exact constraint, and
 with the file and line of the pin that blocks: `co-upgrade not possible: B 1.0
 requires A<2 and no newer B release accepts A 2.1; the blocking pin is B==1.0
-in requirements-dev.txt:7`. A set is limited to 4 pins (`policy.co_upgrade_max`);
+in requirements-dev.txt:7`. A set is limited to 6 pins (`policy.co_upgrade_max`);
 `"policy": {"co_upgrade": false}` switches the pass off. A set that needs a
 major upgrade of a package nothing imports is deferred by policy like any
 other unreachable major. A requirement the current pin already breaks comes

@@ -612,6 +612,7 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             plan.deferred.append({"package": c.name, "version": c.version, "findings": [f.id for f in os_findings],
                                   "source": c.source, "reason": "no newer tag found in the same family"})
 
+    fold_same_pins(low, risky, leads, together)
     coupled = []
     if cfg["policy"].get("co_upgrade", True):
         try:
@@ -713,6 +714,46 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
     return plan
 
 
+def fold_same_pins(low: dict, risky: list, leads: dict, together) -> None:
+    """One change for the same pin moving to the same target in manifests that are installed together.
+
+    requirements-bootstrap.txt and requirements.txt both pin setuptools==80.10.1. As two groups the
+    upgrade can be kept in one file and rolled back in the other, which leaves the two disagreeing and
+    reports as verified a file the failing install shows is not. Folded, the later files become
+    extra edit sites (`also`) of the first one's change: one group, kept or rolled back as a whole.
+    """
+    def fold(keep: Change, other: Change) -> None:
+        keep.also += [s for s in [{"source": other.source, "line": other.line}, *other.also] if s not in keep.also]
+        keep.clears = sorted(set(keep.clears) | set(other.clears))
+        keep.reason += f"; {other.source} pins the same version and is installed with {keep.source}, so it moves too"
+
+    def same(a: Change, b: Change) -> bool:
+        return (a.ecosystem == b.ecosystem == "PyPI" and a.mode == b.mode == "pin" and a.source != b.source
+                and normalize_pypi(a.package) == normalize_pypi(b.package)
+                and (a.current, a.target) == (b.current, b.target) and together(a.source, b.source))
+
+    entries = [(ch, None) for src in sorted(low) for ch in low[src]] + sorted(
+        ((ch, fb) for ch, fb, _ in risky), key=lambda x: x[0].source)
+    kept: list[tuple] = []
+    gone: set[int] = set()
+    for ch, fb in entries:
+        first = next(((k, kfb) for k, kfb in kept if same(k, ch)), None)
+        if first is None:
+            kept.append((ch, fb))
+            continue
+        fold(first[0], ch)
+        if first[1] is not None and fb is not None and same(first[1], fb):
+            fold(first[1], fb)
+        gone.add(id(ch))
+        leads.pop(id(ch), None)
+    if gone:
+        for src in list(low):
+            low[src] = [ch for ch in low[src] if id(ch) not in gone]
+            if not low[src]:
+                del low[src]
+        risky[:] = [r for r in risky if id(r[0]) not in gone]
+
+
 def installed_together(pins: dict):
     """A test for two manifests: can they be installed into one environment?
 
@@ -789,7 +830,17 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
 
     items = [{"kind": "blocked", **b} for b in blocked] + \
             [{"kind": "planned", **x} for x in sorted(leads.values(), key=lambda x: (x["change"].source, x["change"].package))]
-    items.sort(key=lambda x: -x["top"])
+    # blocked fixes first: a planned change can still go alone, a blocked one only as part of a set, and the set
+    # it needs often takes a planned change along (filelock's fix needs the virtualenv major that is planned anyway)
+    items.sort(key=lambda x: (x["kind"] != "blocked", -x["top"]))
+
+    def planned_targets(home: str) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for ch in [c for chs in low.values() for c in chs] + [r[0] for r in risky]:
+            if ch.ecosystem == "PyPI" and ch.mode == "pin" and together(ch.source, home):
+                out.setdefault(normalize_pypi(ch.package), []).append(ch.target)
+        return out
+
     for it in items:
         if it["kind"] == "planned":
             lead = it["change"]
@@ -815,9 +866,11 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
                     f"; the blocking pin is {pin[0]}=={pin[1]} in {', '.join(at)}" if at else "")
                 plan.deferred.append(it["entry"])
 
-        moves, blocker = coupgrade.solve(fetcher, pin_versions, name, target, max_set, extra)
+        moves, blocker = coupgrade.solve(fetcher, pin_versions, name, target, max_set, extra, planned_targets(home))
         if moves is None:
             defer(blocker)
+            if it["kind"] == "planned":
+                lead.reason += f"; it is tried alone, because no set of pins could be worked out to move with it ({blocker})"
             continue
         others = {n: m for n, m in moves.items() if n != me}
         if not others:
@@ -841,8 +894,9 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
                 for m in others.values() for c in mine[m.name] if c.version in m.current):
             continue   # majors that are each planned already: couple_risky joins them and keeps both fallbacks
         # the same pin of the package being fixed in another manifest of this environment moves too
+        folded = lead.also if it["kind"] == "planned" else comp.also_declared
         twins = [c for c in sorted(mine.get(me, []), key=lambda c: (c.source, c.line))
-                 if c.version == current and c.source != home]
+                 if c.version == current and c.source != home and {"source": c.source, "line": c.line} not in folded]
         sites = [(me, home)] + [(me, c.source) for c in twins] + \
                 [(n, c.source) for n, m in others.items() for c in mine[n] if c.version in m.current]
         taken = sorted({n for n, src in sites if (n, src) in claimed})

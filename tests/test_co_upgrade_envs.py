@@ -65,8 +65,9 @@ class InstalledTogether(Case):
         [g] = p.groups
         self.assertTrue(g.coupled)
         self.assertEqual(sorted(sites(g)), [("plug", "requirements-dev.txt", "1.2.0", "1.5.0"),
-                                            ("runner", "requirements-dev.txt", "7.4.3", "9.0.3"),
-                                            ("runner", "requirements.txt", "7.4.3", "9.0.3")])
+                                            ("runner", "requirements-dev.txt", "7.4.3", "9.0.3")])
+        self.assertEqual(g.changes[0].also, [{"source": "requirements.txt", "line": 1}])   # the same pin, same step
+        self.assertIn("+++ b/requirements.txt\n@@ -1 +1 @@\n-runner==7.4.3\n+runner==9.0.3", g.diff)
         self.assertEqual(plan.requirement_files(p), ["requirements-dev.txt", "requirements.txt"])
 
     def test_helper(self):
