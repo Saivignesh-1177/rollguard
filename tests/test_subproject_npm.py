@@ -205,6 +205,12 @@ class ExcludedFolders(unittest.TestCase):
                       f"include", md)
         self.assertIn(f"| `examples/` | {self.direct} | `examples/spa/package-lock.json`", md)
 
+    def test_a_broken_manifest_in_a_left_out_folder_does_not_stop_the_scan(self):
+        (self.root / "examples" / "spa" / "package-lock.json").write_text("{ not json", encoding="utf-8")
+        res = self.scan()
+        self.assertEqual(res.excluded_advisories, {})
+        self.assertIn("were not counted (a manifest there could not be read", " ".join(res.notes))
+
     def test_the_count_can_be_skipped(self):
         self.assertEqual(self.scan(count_excluded=False).excluded_advisories, {})
 
