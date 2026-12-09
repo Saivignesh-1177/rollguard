@@ -4,7 +4,7 @@
 #   - public, permissive license (MIT, BSD, Apache-2.0, AFL-3.0)
 #   - pushed to in the last six months
 #   - Python, with tests that run on a stock ubuntu runner (no database or other service)
-#   - a pinned manifest SUTURE reads: `==` pins in requirements*.txt, or a uv.lock
+#   - a pinned manifest Rollguard reads: `==` pins in requirements*.txt, or a uv.lock
 #   - moderate size: a shallow checkout and a test run fit in the job's 60 minutes
 #
 # Fields: repo, ref (default branch), path (project directory in the checkout), manifest,
@@ -13,7 +13,7 @@
 #
 # The test commands follow each project's CI or tox config, simplified to one command.
 # They have not been run yet: the first trial run will show which need fixing, and a
-# red baseline is reported as such, not as a SUTURE result.
+# red baseline is reported as such, not as a Rollguard result.
 #
 # Nothing here is ever pushed to, commented on, or opened against these projects.
 candidates:
@@ -34,7 +34,7 @@ candidates:
     stars: 9952
     pushed: 2026-12-08
     test: '"$PY" -m pip install -q -e . && "$PY" -m pytest -q tests/unit'
-    why: Hash-pinned lock file; tests how SUTURE handles --hash lines and a pip-compile lock.
+    why: Hash-pinned lock file; tests how Rollguard handles --hash lines and a pip-compile lock.
   - repo: boto/s3transfer
     ref: develop
     path: .
@@ -70,7 +70,7 @@ candidates:
     stars: 2274
     pushed: 2026-12-08
     test: '"$PY" -m pip install -q -r requirements_tests.txt && "$PY" -m pytest -q tests'
-    why: Fully pinned, Renovate-maintained, async service; shows what SUTURE adds over an existing bot.
+    why: Fully pinned, Renovate-maintained, async service; shows what Rollguard adds over an existing bot.
   - repo: healthchecks/healthchecks
     ref: master
     path: .
@@ -178,7 +178,7 @@ candidates:
     stars: 12909
     pushed: 2026-12-02
     test: '"$PY" -m pip install -q -U "pip>=25.1" && "$PY" -m pip install -q --group dev -e . && "$PY" -m pytest -q tests'
-    why: uv.lock project. SUTURE reads the lock but does not edit it, so this measures scan accuracy and the deferral path.
+    why: uv.lock project. Rollguard reads the lock but does not edit it, so this measures scan accuracy and the deferral path.
   - repo: fastapi/fastapi
     ref: master
     path: .

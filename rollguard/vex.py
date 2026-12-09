@@ -54,7 +54,7 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
             st["products"] = [{"@id": product, "subcomponents": [{"@id": sub}]}]
             st["status"] = "not_affected"
             st["justification"] = "vulnerable_code_not_in_execute_path"
-            st["impact_statement"] = (f"SUTURE static import scan: {f.reach['detail']}. This is an import-level check, "
+            st["impact_statement"] = (f"Rollguard static import scan: {f.reach['detail']}. This is an import-level check, "
                                       f"not a call graph; revisit if the code starts importing {f.package}.")
         else:
             st["products"] = [{"@id": product, "subcomponents": [{"@id": sub}]}]
@@ -67,11 +67,11 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
     return {
         "@context": CONTEXT,
         "@id": f"urn:uuid:{uuid.UUID(hashlib.sha256(body).hexdigest()[:32])}",
-        "author": "SUTURE automated remediation",
+        "author": "Rollguard automated remediation",
         "role": "Document Creator",
         "timestamp": stamp,
         "version": 1,
-        "tooling": f"suture {__version__}",
+        "tooling": f"rollguard {__version__}",
         "statements": statements,
     }
 

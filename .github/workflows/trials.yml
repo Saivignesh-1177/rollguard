@@ -6,7 +6,7 @@
 #   - The workflow token is read-only (contents: read) and is not persisted into any checkout.
 #     No secrets are referenced anywhere in this file.
 #   - Candidate code (its installer and tests) runs only inside the trial job's throwaway runner.
-#   - Nothing is pushed, commented or opened on any candidate project. SUTURE's apply works in a
+#   - Nothing is pushed, commented or opened on any candidate project. Rollguard's apply works in a
 #     local worktree on the runner; the branch it creates is discarded with the runner.
 #   - A candidate's tests run in the same job that writes its result.json, so a hostile project
 #     could falsify its own result. Treat each result as that project's word, not a proof.
@@ -55,10 +55,10 @@ jobs:
         candidate: ${{ fromJSON(needs.matrix.outputs.candidates) }}
     name: trial ${{ matrix.candidate.repo }}
     steps:
-      - name: Check out SUTURE
+      - name: Check out Rollguard
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: suture
+          path: rollguard
           persist-credentials: false
       - name: Check out the candidate (read-only, shallow, no credentials kept)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,7 +74,7 @@ jobs:
       - name: Scan, plan, apply, verify
         env:
           CANDIDATE: ${{ toJSON(matrix.candidate) }}
-        run: python suture/trials/run_trial.py --candidate "$CANDIDATE" --project project --out "$RUNNER_TEMP/trial"
+        run: python rollguard/trials/run_trial.py --candidate "$CANDIDATE" --project project --out "$RUNNER_TEMP/trial"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

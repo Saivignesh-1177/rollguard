@@ -2,7 +2,7 @@
 
 Phase 1 (this repo today) closes the loop for application dependencies and
 base images: find, score, plan, apply in a worktree, verify, roll back,
-report. Later phases widen what can be fixed and tighten how sure SUTURE is
+report. Later phases widen what can be fixed and tighten how sure Rollguard is
 that a fix is safe. Each phase keeps the same contract: no change survives
 unless the project's own checks pass, and every decision is written down.
 
@@ -30,7 +30,7 @@ unless the project's own checks pass, and every decision is written down.
 
 ## Phase 4: automatic pull requests
 
-- `suture apply --pr`: push the `suture/remediate-*` branch and open a PR
+- `rollguard apply --pr`: push the `rollguard/remediate-*` branch and open a PR
   with `gh pr create --body-file report.md`, one PR per kept group or one per
   run (configurable). Rolled-back groups become a checklist in the PR body,
   with the failing test output.

@@ -19,7 +19,8 @@ from urllib.parse import quote
 
 from . import __version__
 
-SKIP_DIRS = {".git", "node_modules", ".venv", "venv", ".suture-venv", "__pycache__", ".tox", ".suture-cache", "dist", "build"}
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", ".rollguard-venv", "__pycache__", ".tox", ".rollguard-cache",
+             ".suture-venv", ".suture-cache", "dist", "build"}
 
 
 @dataclass
@@ -464,13 +465,13 @@ def to_cyclonedx(components: list[Component], project: str) -> dict:
         "bomFormat": "CycloneDX",
         "specVersion": "1.5",
         "version": 1,
-        "metadata": {"tools": {"components": [{"type": "application", "name": "suture", "version": __version__}]},
+        "metadata": {"tools": {"components": [{"type": "application", "name": "rollguard", "version": __version__}]},
                      "component": {"type": "application", "name": project}},
         "components": [
             {"type": "container" if c.kind == "base-image" else "library",
              "name": c.name, "version": c.version or "", "purl": c.purl,
-             "properties": [{"name": "suture:source", "value": c.source},
-                            {"name": "suture:direct", "value": str(c.direct).lower()}]}
+             "properties": [{"name": "rollguard:source", "value": c.source},
+                            {"name": "rollguard:direct", "value": str(c.direct).lower()}]}
             for c in components
         ],
     }

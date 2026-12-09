@@ -1,4 +1,4 @@
-# Copy to .github/workflows/suture-apply.yml in your repository.
+# Copy to .github/workflows/rollguard-apply.yml in your repository.
 # Once a week (or by hand): applies each upgrade group in a separate worktree, runs your tests,
 # rolls back groups that fail, and opens ONE pull request in this same repository with what passed.
 #
@@ -10,7 +10,7 @@
 #     reopen it, or push an empty commit, to run your CI on it.
 #   - Do not trigger this on pull_request or pull_request_target. The action refuses to open a pull
 #     request on those events, and refuses apply altogether on pull_request_target.
-name: suture apply
+name: rollguard apply
 on:
   schedule:
     - cron: "41 5 * * 1"
@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      contents: write        # push the suture/remediate-* branch
+      contents: write        # push the rollguard/remediate-* branch
       pull-requests: write   # open the pull request
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,8 +34,8 @@ jobs:
         with:
           python-version: "3.12"
       # Replace the ref with the full commit SHA of the release you reviewed.
-      - uses: Saivignesh-1177/suture@v0.2.0
-        id: suture
+      - uses: Saivignesh-1177/rollguard@v0.2.0
+        id: rollguard
         with:
           mode: apply
           paths: .
@@ -43,5 +43,5 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: suture-report
-          path: ${{ steps.suture.outputs.report-dir }}
+          name: rollguard-report
+          path: ${{ steps.rollguard.outputs.report-dir }}

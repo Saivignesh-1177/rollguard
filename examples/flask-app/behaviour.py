@@ -1,6 +1,6 @@
 """Print what the service returns for a fixed set of requests.
 
-SUTURE runs this before and after every change and diffs the output, which
+Rollguard runs this before and after every change and diffs the output, which
 catches behaviour changes the unit tests do not assert on.
 """
 import json

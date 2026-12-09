@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for trying SUTURE. Every report is read and gets a reply, and the decision it leads to is logged in docs/FEEDBACK_LOG.md (without your name unless you ask for it).
+        Thanks for trying Rollguard. Every report is read and gets a reply, and the decision it leads to is logged in docs/FEEDBACK_LOG.md (without your name unless you ask for it).
         Please leave out private package names, hostnames and anything else you would not post publicly.
   - type: dropdown
     id: type
@@ -29,9 +29,9 @@ body:
       label: How you ran it
       multiple: true
       options:
-        - suture quickstart
-        - suture scan or plan
-        - suture apply
+        - rollguard quickstart
+        - rollguard scan or plan
+        - rollguard apply
         - GitHub Action, scan or plan
         - GitHub Action, apply
     validations:
@@ -61,4 +61,4 @@ body:
     id: tools
     attributes:
       label: What you use today for dependency updates
-      description: Dependabot, Renovate, pip-audit, OSV-Scanner, by hand, nothing. Helps us see where SUTURE fits.
+      description: Dependabot, Renovate, pip-audit, OSV-Scanner, by hand, nothing. Helps us see where Rollguard fits.

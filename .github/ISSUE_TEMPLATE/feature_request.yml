@@ -6,7 +6,7 @@ body:
     id: problem
     attributes:
       label: The problem
-      description: What are you trying to fix or decide today, and where does SUTURE fall short?
+      description: What are you trying to fix or decide today, and where does Rollguard fall short?
     validations:
       required: true
   - type: textarea
@@ -26,5 +26,5 @@ body:
     attributes:
       label: Scope
       options:
-        - label: This keeps SUTURE stdlib-only at runtime, or I explain why it cannot.
+        - label: This keeps Rollguard stdlib-only at runtime, or I explain why it cannot.
         - label: I checked docs/ROADMAP.md and open issues.

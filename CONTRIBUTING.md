@@ -1,15 +1,15 @@
 # Contributing
 
-Thanks for looking. SUTURE is a small, stdlib-only Python project and I want
+Thanks for looking. Rollguard is a small, stdlib-only Python project and I want
 to keep it that way: no runtime dependencies, every network call through
-`suture/net.py`, and every decision explained in the output.
+`rollguard/net.py`, and every decision explained in the output.
 
 ## Set up
 
 ```bash
-git clone https://github.com/Saivignesh-1177/suture && cd suture
+git clone https://github.com/Saivignesh-1177/rollguard && cd rollguard
 python -m venv .venv && . .venv/bin/activate   # Windows: .venv\Scripts\activate
-python -m unittest -v                          # 100 tests, no network
+python -m unittest -v                          # 106 tests, no network
 ```
 
 Python 3.10 or newer. Nothing to install for the tests. `apply` on the demo
@@ -31,15 +31,15 @@ targets also needs pip, npm and (for `examples/docker-base`) Docker.
 
 - One change per pull request, with a sentence on why.
 - Run `python -m unittest -v` and the offline demo plan before pushing:
-  `python -m suture plan examples/flask-app --offline --cache tests/fixtures/cache --no-syft`.
+  `python -m rollguard plan examples/flask-app --offline --cache tests/fixtures/cache --no-syft`.
 - If output changes, update the README or docs that quote it.
 - Keep explanations honest. If a heuristic can be wrong (reachability is the
   obvious one), the output has to say so.
 
 Good starting points are labelled
-[good first issue](https://github.com/Saivignesh-1177/suture/labels/good%20first%20issue).
+[good first issue](https://github.com/Saivignesh-1177/rollguard/labels/good%20first%20issue).
 Questions and ideas go in
-[Discussions](https://github.com/Saivignesh-1177/suture/discussions).
+[Discussions](https://github.com/Saivignesh-1177/rollguard/discussions).
 
 ## How reports are handled
 

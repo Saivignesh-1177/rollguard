@@ -1,11 +1,11 @@
-"""Run one field trial: scan, plan, apply and verify SUTURE on a checked-out project.
+"""Run one field trial: scan, plan, apply and verify Rollguard on a checked-out project.
 
 Meant for a GitHub-hosted runner (see .github/workflows/trials.yml), never a laptop:
 apply installs the project's dependencies and runs its tests.
 
     python trials/run_trial.py --candidate '<json>' --project project --out result [--steps scan,plan,apply,verify]
 
-Writes <out>/result.json plus each step's log and evidence. SUTURE's own failures
+Writes <out>/result.json plus each step's log and evidence. Rollguard's own failures
 (exceptions, crashes) are caught per step and recorded, so one broken step still
 leaves a result for the report.
 """
@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from suture import __version__, cli  # noqa: E402
+from rollguard import __version__, cli  # noqa: E402
 
 STEPS = ("scan", "plan", "apply", "verify")
 SCHEMA = 1
@@ -43,7 +43,7 @@ def git(project: Path, *args: str) -> str:
 
 
 def write_config(cand: dict, path: Path) -> None:
-    """suture.json for the trial, kept outside the checkout so the tree stays clean for a git worktree."""
+    """rollguard.json for the trial, kept outside the checkout so the tree stays clean for a git worktree."""
     cfg = {"name": cand["repo"], "install": True}
     if cand.get("test"):
         # {python} is replaced by the workspace venv's interpreter; bash sees it as $0.
@@ -61,7 +61,7 @@ def run_step(name: str, argv: list[str], out: Path) -> dict:
         except SystemExit as e:
             step["exit"] = e.code if isinstance(e.code, int) else 1
             step["error"] = f"exited early: {e.code}"
-        except Exception as e:  # noqa: BLE001 - a crash of suture itself is a trial result
+        except Exception as e:  # noqa: BLE001 - a crash of rollguard itself is a trial result
             step["exit"] = 3
             step["error"] = f"{type(e).__name__}: {e}"
             buf.write(traceback.format_exc())
@@ -125,14 +125,14 @@ def main(argv: list[str] | None = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     root = a.project.resolve()
     project = (root / cand.get("path", ".")).resolve()
-    cfg = out / "suture.json"
+    cfg = out / "rollguard.json"
     write_config(cand, cfg)
     common = ["--config", str(cfg), "--no-syft", "--no-images"] + (["--offline"] if a.offline else []) + \
              (["--cache", str(a.cache)] if a.cache else [])
 
     result = {"schema": SCHEMA, "repo": cand["repo"], "ref": cand.get("ref", ""), "path": cand.get("path", "."),
-              "commit": git(root, "rev-parse", "HEAD"), "suture_version": __version__,
-              "python": platform.python_version(), "started": now(), "steps": {}, "suture_errors": []}
+              "commit": git(root, "rev-parse", "HEAD"), "rollguard_version": __version__,
+              "python": platform.python_version(), "started": now(), "steps": {}, "rollguard_errors": []}
     status_before = git(root, "status", "--porcelain")
 
     if "scan" in steps:
@@ -157,14 +157,14 @@ def main(argv: list[str] | None = None) -> int:
         result["steps"]["verify"] = {"exit": 1 if problems else 0, "seconds": round(time.monotonic() - t0, 2),
                                      "error": "; ".join(problems)}
 
-    # error is set only for a crash or early exit of suture, or a failed verify check;
-    # findings, rollbacks and a red baseline are results, not suture errors
-    result["suture_errors"] += [{"step": n, "error": st["error"]} for n, st in result["steps"].items() if st["error"]]
-    if "plan" in steps and not plan_ev and not any(e["step"] == "plan" for e in result["suture_errors"]):
-        result["suture_errors"].append({"step": "plan", "error": "no evidence.json written"})
+    # error is set only for a crash or early exit of rollguard, or a failed verify check;
+    # findings, rollbacks and a red baseline are results, not rollguard errors
+    result["rollguard_errors"] += [{"step": n, "error": st["error"]} for n, st in result["steps"].items() if st["error"]]
+    if "plan" in steps and not plan_ev and not any(e["step"] == "plan" for e in result["rollguard_errors"]):
+        result["rollguard_errors"].append({"step": "plan", "error": "no evidence.json written"})
     result["finished"] = now()
     (out / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    print(json.dumps({k: result[k] for k in ("repo", "commit", "steps", "suture_errors")}, indent=2))
+    print(json.dumps({k: result[k] for k in ("repo", "commit", "steps", "rollguard_errors")}, indent=2))
     return 0
 
 

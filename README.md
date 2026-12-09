@@ -1,19 +1,21 @@
 <p align="center">
-  <img src="docs/header.png" width="100%" alt="suture: Upgrades vulnerable dependencies with the smallest safe change and rolls back when tests fail. 60 / 82 findings fixed, 3 demo apps; 1 / 7 groups rolled back; 0 exploit code">
+  <img src="docs/header.png" width="100%" alt="rollguard: Upgrades vulnerable dependencies with the smallest safe change and rolls back when tests fail. 60 / 82 findings fixed, 3 demo apps; 1 / 7 groups rolled back; 0 exploit code">
 </p>
+
+Formerly SUTURE. Rollguard is unrelated to SUTURE, the 2021 academic research tool from seclab-ucr.
 
 **Upgrades vulnerable dependencies with the smallest change that clears the advisories, runs your tests, and rolls the change back on its own when it breaks something.** Across three demo apps it fixed 60 of 82 findings and rolled back 1 of 7 upgrade groups when the tests failed.
 
-[![CI](https://github.com/Saivignesh-1177/suture/actions/workflows/ci.yml/badge.svg)](https://github.com/Saivignesh-1177/suture/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/Saivignesh-1177/suture)](https://github.com/Saivignesh-1177/suture/releases) [![license](https://img.shields.io/github/license/Saivignesh-1177/suture)](LICENSE)
+[![CI](https://github.com/Saivignesh-1177/rollguard/actions/workflows/ci.yml/badge.svg)](https://github.com/Saivignesh-1177/rollguard/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/Saivignesh-1177/rollguard)](https://github.com/Saivignesh-1177/rollguard/releases) [![license](https://img.shields.io/github/license/Saivignesh-1177/rollguard)](LICENSE)
 
-<img src="docs/demo.svg" width="100%" alt="Terminal recording of a real run: suture scans examples/flask-app (33 findings), applies G1, rolls back the Flask 3 major upgrade when the tests fail with ImportError, keeps the same-major fallback G2b, and rescans.">
+<img src="docs/demo.svg" width="100%" alt="Terminal recording of a real run: rollguard scans examples/flask-app (33 findings), applies G1, rolls back the Flask 3 major upgrade when the tests fail with ImportError, keeps the same-major fallback G2b, and rescans.">
 
 The recording above is a real run on the bundled Flask demo. The full text is
 in [docs/demo.txt](docs/demo.txt) and the report it wrote, including the
 failing test output for the rolled-back group, is
 [docs/demo/flask-app/report.md](docs/demo/flask-app/report.md).
 
-> **Defensive only.** SUTURE contains no exploit code and never attempts
+> **Defensive only.** Rollguard contains no exploit code and never attempts
 > exploitation. "Reachable" in its output means a static import path exists.
 
 ## Try it in five minutes
@@ -21,15 +23,15 @@ failing test output for the rolled-back group, is
 One line to install (Python 3.10+, no runtime dependencies):
 
 ```bash
-pipx install git+https://github.com/Saivignesh-1177/suture
-# or run it without installing: uvx --from git+https://github.com/Saivignesh-1177/suture suture --help
-# or in any venv:                pip install git+https://github.com/Saivignesh-1177/suture
+pipx install git+https://github.com/Saivignesh-1177/rollguard
+# or run it without installing: uvx --from git+https://github.com/Saivignesh-1177/rollguard rollguard --help
+# or in any venv:                pip install git+https://github.com/Saivignesh-1177/rollguard
 ```
 
 Then, from your project's root:
 
 ```bash
-suture quickstart
+rollguard quickstart
 ```
 
 `quickstart` is read-only: it reads your manifests, matches them against
@@ -44,8 +46,8 @@ fresh venv (offline, from the recorded advisory data in
 diff is cut):
 
 ```text
-$ cd examples/flask-app && suture quickstart --offline --cache ../../tests/fixtures/cache
-suture 0.2.0 quickstart: read-only scan and plan of .../suture/examples/flask-app
+$ cd examples/flask-app && rollguard quickstart --offline --cache ../../tests/fixtures/cache
+rollguard 0.2.0 quickstart: read-only scan and plan of .../rollguard/examples/flask-app
 Nothing is installed, executed or changed. Offline: only the local cache is read.
 
 manifests read:
@@ -85,15 +87,15 @@ G2 [risky] major upgrade flask 2.2.2 -> 3.1.3 + werkzeug 2.2.2 -> 3.1.9 (coupled
 deferred: pyjwt 1.7.1: fix needs a major upgrade to 2.15.0 and the import scan found no path to the package; deferred by policy (see VEX not_affected)
 
 next steps:
-  suture scan . --explain    every finding with the reasoning behind its score
-  suture report .            report.md, evidence.json, OpenVEX and SBOM; still changes nothing
-  suture apply .             apply each group in a separate workspace, run your tests, roll back
+  rollguard scan . --explain    every finding with the reasoning behind its score
+  rollguard report .            report.md, evidence.json, OpenVEX and SBOM; still changes nothing
+  rollguard apply .             apply each group in a separate workspace, run your tests, roll back
                               failures; your tree is untouched unless you add --write
 apply installs dependencies and runs the project's tests, so use it on code you trust.
 ```
 
 The next step, from the same install, runs the whole loop on the demo:
-`suture apply examples/flask-app --offline --cache tests/fixtures/cache --no-syft --no-docker --no-git --out-dir out`.
+`rollguard apply examples/flask-app --offline --cache tests/fixtures/cache --no-syft --no-docker --no-git --out-dir out`.
 On my laptop it ended with:
 
 ```text
@@ -106,7 +108,7 @@ rescanning the remediated workspace
 found 33, groups kept 2, rolled back 1, fixed 13, remaining 20, scan 0.05s, apply 35.73s
 ```
 
-SUTURE is not on PyPI yet. Use the git URL above.
+Rollguard is not on PyPI yet. Use the git URL above.
 
 ## Quickstart from a clone (no network, no install)
 
@@ -114,9 +116,9 @@ Stdlib only, Python 3.10+. These replay recorded OSV, EPSS, KEV and registry
 responses from `tests/fixtures/cache`, so they work offline from a fresh clone:
 
 ```bash
-git clone https://github.com/Saivignesh-1177/suture && cd suture
-python -m suture scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft --explain
-python -m suture plan examples/flask-app --offline --cache tests/fixtures/cache --no-syft
+git clone https://github.com/Saivignesh-1177/rollguard && cd rollguard
+python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft --explain
+python -m rollguard plan examples/flask-app --offline --cache tests/fixtures/cache --no-syft
 ```
 
 The first prints 33 findings with a sentence per score component, the second
@@ -126,14 +128,14 @@ The full loop, which installs packages with pip into a throwaway worktree and
 runs the demo's tests (needs network for pip, 2 to 3 minutes on my laptop):
 
 ```bash
-python -m suture apply examples/flask-app --offline --cache tests/fixtures/cache --no-syft --out-dir out
+python -m rollguard apply examples/flask-app --offline --cache tests/fixtures/cache --no-syft --out-dir out
 ```
 
 On your own project, online:
 
 ```bash
-python -m suture scan path/to/project --explain       # findings with the reasoning
-python -m suture apply path/to/project --out-dir out  # worktree, verify, roll back, report
+python -m rollguard scan path/to/project --explain       # findings with the reasoning
+python -m rollguard apply path/to/project --out-dir out  # worktree, verify, roll back, report
 ```
 
 ## What it does (phase 1)
@@ -141,10 +143,10 @@ python -m suture apply path/to/project --out-dir out  # worktree, verify, roll b
 | step | how |
 |---|---|
 | **scan** | SBOM from `requirements*.txt`, `poetry.lock`, `uv.lock`, `pyproject.toml` (`[project]` dependencies, when there is no `poetry.lock` or `uv.lock`), `package-lock.json` (v1 to v3), `package.json`, `go.mod`, Dockerfile `FROM` lines; `syft` output merged in when installed. Base images are run once with `docker run --network none` to read the apk or dpkg database. Matched against OSV, online (`api.osv.dev`, cached) or fully offline from OSV's `<ECOSYSTEM>/all.zip` exports. Exports a CycloneDX 1.5 SBOM. |
-| **prioritize** | 0 to 100 score: CVSS 3.x base score computed from the vector (up to 40), CISA KEV membership or FIRST EPSS probability (up to 35), import-level reachability for Python and JavaScript (up to 15), internet exposure from `suture.json` (10). No import path halves the total. Every score comes with a sentence per component. |
+| **prioritize** | 0 to 100 score: CVSS 3.x base score computed from the vector (up to 40), CISA KEV membership or FIRST EPSS probability (up to 35), import-level reachability for Python and JavaScript (up to 15), internet exposure from `rollguard.json` (10). No import path halves the total. Every score comes with a sentence per component. |
 | **VEX** | OpenVEX v0.2.0: `not_affected` with `vulnerable_code_not_in_execute_path` when nothing imports the package, `fixed` when a rescan confirms the fix, `affected` with an action statement otherwise. |
 | **plan** | For each package, the lowest version that no OSV record marks as affected, filtered by declared constraints and by the `requires_dist` of the other pinned packages. Patch and minor bumps in one manifest form one low-risk group. Each major upgrade is its own risky group with a same-major fallback. Majors that only work together (Flask 3.1 needs Werkzeug 3.1) are coupled into one group. Base images move to the newest tag in the same version line and variant. Everything is shown as a unified diff first. |
-| **apply** | A `git worktree` on a new `suture/remediate-<time>` branch (or a temp copy if the tree is dirty or not a repo). One group at a time: install, run the project's tests, build and smoke test the container on an HTTP health path when there is a Dockerfile, diff a behaviour probe before and after. Fail anywhere and the group is rolled back and its fallback tried. npm projects get a second pass that pins still-vulnerable transitive packages with `overrides`. Your working tree is untouched unless you pass `--write`. |
+| **apply** | A `git worktree` on a new `rollguard/remediate-<time>` branch (or a temp copy if the tree is dirty or not a repo). One group at a time: install, run the project's tests, build and smoke test the container on an HTTP health path when there is a Dockerfile, diff a behaviour probe before and after. Fail anywhere and the group is rolled back and its fallback tried. npm projects get a second pass that pins still-vulnerable transitive packages with `overrides`. Your working tree is untouched unless you pass `--write`. |
 | **report** | `report.md`, `evidence.json`, `vex.openvex.json`, `sbom.cdx.json`: findings, scores and reasons, every group with its diff, test timings and the failing output for rollbacks, what was deferred and why, and a rescan of the result. |
 
 Stdlib only. Python 3.10+. No API keys.
@@ -153,8 +155,8 @@ Stdlib only. Python 3.10+. No API keys.
 
 ### Demo targets, full online runs
 
-I ran `python -m suture apply examples/<name> --out-dir docs/demo/<name>` on
-the three demo targets on 2026-12-07, online with an empty SUTURE cache, on a
+I ran `python -m rollguard apply examples/<name> --out-dir docs/demo/<name>` on
+the three demo targets on 2026-12-07, online with an empty Rollguard cache, on a
 Windows 11 laptop with 8 GB RAM (pip and npm package caches and the two Alpine images were already local). The
 full reports are committed under [docs/demo/](docs/demo/).
 
@@ -176,7 +178,7 @@ ImportError: cannot import name 'Markup' from 'flask'
 ```
 
 Flask 3.0 removed `flask.Markup` and the demo app still imports it, which is
-exactly the kind of break a version bot ships as a red PR. SUTURE rolled G2
+exactly the kind of break a version bot ships as a red PR. Rollguard rolled G2
 back, reinstalled, and tried the fallback G2b: flask 2.2.5 plus werkzeug
 2.3.8, the best fixes inside the current major lines. Tests passed, kept. The
 leftover pyjwt 1.7.1 has 12 advisories, but nothing in the app imports it and
@@ -190,7 +192,7 @@ change (`from markupsafe import Markup`) by a human.
 The rescan showed qs, body-parser and path-to-regexp still vulnerable under
 the new express, so the second pass added npm `overrides` (G3) and that passed
 too. The 2 left are `send` 0.18.0 and `cookie` 0.6.0, whose fixes are 0.x
-minor bumps, which SemVer treats as breaking, so SUTURE leaves them for a
+minor bumps, which SemVer treats as breaking, so Rollguard leaves them for a
 person. The top finding, lodash CVE-2021-23337, scored 89/100 (P1) on an EPSS
 of 20.6% plus a direct import in `app.js`.
 
@@ -199,16 +201,16 @@ of 20.6% plus a direct import in `app.js`.
 found 0 of the 26 OSV advisories. The report also says why that number is
 not the whole truth: Alpine 3.14 has been end of life since 2023-05-01
 (endoflife.date), the advisory feed stops tracking a branch at EOL, and the
-real fix is moving release line, which SUTURE deferred to a human.
+real fix is moving release line, which Rollguard deferred to a human.
 
 ### Rerun for this README (2026-12-07, same laptop, offline advisory data from `tests/fixtures/cache`)
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-08 after the `pyproject.toml` reader landed) | `Ran 61 tests` ... `OK` | 3.8 s |
-| `python -m suture scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
-| `python -m suture plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
-| `python -m suture apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 106 tests` ... `OK` | 6.0 s |
+| `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
+| `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
+| `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
 
 The apply rerun reproduced the table row above: same groups kept, same
 rollback, same 13 fixed and 20 still open. Almost all of the time is pip installing
@@ -225,7 +227,7 @@ the build. The bots open a pull request and let CI fail it; `osv-scanner fix`
 rewrites the lockfile and its docs say plainly that running the tests is up
 to you. Nobody backs the change out and tries a smaller one.
 
-So SUTURE closes that loop:
+So Rollguard closes that loop:
 
 ```
 scan -> prioritize -> plan -> apply one group -> verify -> keep or roll back -> report
@@ -237,10 +239,10 @@ The survey behind that claim, with sources, is in [docs/RESEARCH.md](docs/RESEAR
 
 Each row is what that tool's own documentation says, as summarized with
 links in [docs/RESEARCH.md](docs/RESEARCH.md). These tools are good at what
-they do, and SUTURE uses OSV data and accepts `syft` output rather than
+they do, and Rollguard uses OSV data and accepts `syft` output rather than
 replacing them.
 
-| | Dependabot security updates | Renovate | `osv-scanner fix` | Trivy / Grype | SUTURE |
+| | Dependabot security updates | Renovate | `osv-scanner fix` | Trivy / Grype | Rollguard |
 |---|---|---|---|---|---|
 | Category | hosted update bot | update bot (hosted or self-run) | guided remediation CLI | scanners | remediation CLI |
 | Finds vulnerable versions | yes (GitHub Advisory Database) | yes (GitHub alerts, or OSV with `osvVulnerabilityAlerts`) | yes (OSV) | yes | yes (OSV, online or offline zips) |
@@ -258,13 +260,13 @@ absent.
 ## When not to use it
 
 - You want pull requests opened for you on a schedule. That is what
-  Dependabot and Renovate are for; SUTURE writes a branch and a
+  Dependabot and Renovate are for; Rollguard writes a branch and a
   `report.md` you can paste into a PR, but `apply --pr` is still on the
   [roadmap](docs/ROADMAP.md).
-- Your stack is Maven, Gradle, Cargo or Go module bumps. SUTURE scans
+- Your stack is Maven, Gradle, Cargo or Go module bumps. Rollguard scans
   `go.mod` but does not edit it, and the JVM and Rust ecosystems are not
   covered yet.
-- You need symbol-level proof that vulnerable code is not called. SUTURE's
+- You need symbol-level proof that vulnerable code is not called. Rollguard's
   reachability is import-level. For Go, `govulncheck` answers at the symbol
   level.
 - You are pointing it at code you would not run. `apply` runs the project's
@@ -294,26 +296,26 @@ A guided code tour: [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
 ## Usage
 
 ```bash
-python -m suture scan examples/flask-app --explain           # findings with the reasoning
-python -m suture plan examples/flask-app                     # grouped plan and diffs, changes nothing
-python -m suture report examples/express-app --out-dir out   # report files without applying
-python -m suture apply examples/flask-app --out-dir out      # worktree, verify, roll back, report
-python -m suture apply path/to/project --write               # copy verified changes back into the tree
+python -m rollguard scan examples/flask-app --explain           # findings with the reasoning
+python -m rollguard plan examples/flask-app                     # grouped plan and diffs, changes nothing
+python -m rollguard report examples/express-app --out-dir out   # report files without applying
+python -m rollguard apply examples/flask-app --out-dir out      # worktree, verify, roll back, report
+python -m rollguard apply path/to/project --write               # copy verified changes back into the tree
 ```
 
 Offline:
 
 ```bash
-python -m suture db PyPI npm --osv-db ~/.osv                 # downloads <ECOSYSTEM>/all.zip
-python -m suture scan . --offline --osv-db ~/.osv            # no network at all
-python -m suture plan examples/flask-app --offline --cache tests/fixtures/cache   # replay recorded data
+python -m rollguard db PyPI npm --osv-db ~/.osv                 # downloads <ECOSYSTEM>/all.zip
+python -m rollguard scan . --offline --osv-db ~/.osv            # no network at all
+python -m rollguard plan examples/flask-app --offline --cache tests/fixtures/cache   # replay recorded data
 ```
 
 Useful flags: `--fail-on P1` (exit 1 for CI gates), `--no-git` (copy mode),
 `--keep` (keep the workspace), `--no-docker`, `--no-images`, `--no-syft`,
 `--json`, `--sbom`.
 
-### Configuration: suture.json
+### Configuration: rollguard.json
 
 ```json
 {
@@ -330,19 +332,19 @@ Useful flags: `--fail-on P1` (exit 1 for CI gates), `--no-git` (copy mode),
 ```
 
 `{python}` is the workspace virtualenv's interpreter. Without a
-`test_command`, SUTURE runs `python -m unittest discover` for Python and
+`test_command`, Rollguard runs `python -m unittest discover` for Python and
 `npm test` for Node.
 
 ## Use it in CI
 
-SUTURE is also a composite GitHub Action (`action.yml` in this repository).
+Rollguard is also a composite GitHub Action (`action.yml` in this repository).
 It needs Python 3.10+ on the runner and installs nothing.
 
 ```yaml
 permissions:
   contents: read
 jobs:
-  suture:
+  rollguard:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -351,8 +353,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: Saivignesh-1177/suture@v0.2.0   # pin to the full commit SHA of the release you reviewed
-        id: suture
+      - uses: Saivignesh-1177/rollguard@v0.2.0   # pin to the full commit SHA of the release you reviewed
+        id: rollguard
         with:
           mode: plan          # scan | plan | apply
           paths: .            # one per line or comma separated
@@ -364,7 +366,7 @@ jobs:
 | `mode` | `scan` | `scan` findings only; `plan` findings and the grouped plan; `apply` applies each group in a git worktree, runs your installer and tests, rolls back failures. `scan` and `plan` run no project code. |
 | `paths` | `.` | project directories |
 | `fail-on` | empty | `P1` to `P4`; after apply it looks at what the rescan still finds |
-| `report-dir` | `$RUNNER_TEMP/suture-report` | report.md, evidence.json, OpenVEX, SBOM, summary.md |
+| `report-dir` | `$RUNNER_TEMP/rollguard-report` | report.md, evidence.json, OpenVEX, SBOM, summary.md |
 | `offline`, `cache` | `false`, empty | replay recorded advisory data, no network |
 | `no-docker` | `false` | skip the container smoke check in apply |
 | `open-pull-request` | `false` | apply only: push the verified branch to this same repository and open one pull request |
@@ -390,8 +392,8 @@ Permissions:
 
 Inputs reach the action's code through environment variables only, never
 by interpolation into a shell line. Copyable workflows are in
-[examples/workflows/](examples/workflows/): `suture-scan.yml` (plan on pull
-requests, read-only) and `suture-apply-pr.yml` (weekly apply that opens one
+[examples/workflows/](examples/workflows/): `rollguard-scan.yml` (plan on pull
+requests, read-only) and `rollguard-apply-pr.yml` (weekly apply that opens one
 pull request in your repository). This repository tests the action against
 the bundled demos in [.github/workflows/action-test.yml](.github/workflows/action-test.yml).
 
@@ -399,12 +401,12 @@ the bundled demos in [.github/workflows/action-test.yml](.github/workflows/actio
 
 [trials/](trials/) holds 20 public Python projects picked by stated criteria
 (permissive license, active in the last six months, tests that run on a stock
-runner, pinned manifests SUTURE reads) and a manual workflow,
+runner, pinned manifests Rollguard reads) and a manual workflow,
 [.github/workflows/trials.yml](.github/workflows/trials.yml), that runs scan,
 plan, apply and verify on each inside a GitHub-hosted runner with a read-only
 token and no secrets. It never pushes to, comments on or opens anything on
 those projects. `trials/report.py` turns the result artifacts into
-`trials/RESULTS.md`, including SUTURE's own failures. No trial results are
+`trials/RESULTS.md`, including Rollguard's own failures. No trial results are
 published yet.
 
 ## Tests
@@ -413,7 +415,7 @@ published yet.
 python -m unittest -v
 ```
 
-100 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+106 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses
@@ -454,9 +456,9 @@ More in [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) and what comes next in
 
 Bug reports, parsers for new ecosystems and better reachability are all
 welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md); issues labelled
-[good first issue](https://github.com/Saivignesh-1177/suture/labels/good%20first%20issue)
+[good first issue](https://github.com/Saivignesh-1177/rollguard/labels/good%20first%20issue)
 are scoped to an afternoon. Questions go in
-[Discussions](https://github.com/Saivignesh-1177/suture/discussions), and
+[Discussions](https://github.com/Saivignesh-1177/rollguard/discussions), and
 security reports go through [SECURITY.md](SECURITY.md).
 
 ## License

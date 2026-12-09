@@ -62,7 +62,7 @@ class Render(unittest.TestCase):
         self.assertIn("missing: 1", self.md)
         self.assertIn("red baseline: 1", self.md)
         self.assertIn("some rolled back: 1", self.md)
-        self.assertIn("suture error: 1", self.md)
+        self.assertIn("rollguard error: 1", self.md)
 
     def test_rolled_back_group_and_reason(self):
         row = self.row("acme/web")
@@ -71,12 +71,12 @@ class Render(unittest.TestCase):
         self.assertIn("deferred pyyaml 5.3", self.md)
         self.assertIn("1 in CISA KEV", self.md)
 
-    def test_red_baseline_is_not_a_suture_result(self):
+    def test_red_baseline_is_not_a_rollguard_result(self):
         self.assertTrue(self.row("acme/api").endswith("red baseline |"))
         self.assertIn("Apply stopped: baseline verification failed", self.md)
 
-    def test_suture_failures_listed(self):
-        self.assertTrue(self.row("acme/cli").endswith("suture error |"))
+    def test_rollguard_failures_listed(self):
+        self.assertTrue(self.row("acme/cli").endswith("rollguard error |"))
         self.assertIn("- plan: KeyError: 'requires_dist'", self.md)
 
     def test_missing_artifact_listed(self):
@@ -103,11 +103,11 @@ class OfflineTrial(unittest.TestCase):
                 run_trial.main(["--candidate", json.dumps(cand), "--project", str(ROOT), "--out", td,
                                 "--steps", "scan,plan,verify", "--offline", "--cache", str(ROOT / "tests/fixtures/cache")])
             r = json.loads((Path(td) / "result.json").read_text(encoding="utf-8"))
-            cfg = json.loads((Path(td) / "suture.json").read_text(encoding="utf-8"))
+            cfg = json.loads((Path(td) / "rollguard.json").read_text(encoding="utf-8"))
         self.assertEqual(r["scan"]["findings"], 33)
         self.assertEqual(len(r["plan"]["groups"]), 2)
         self.assertEqual(r["plan"]["deferred"][0]["package"], "pyjwt")
-        self.assertEqual(r["suture_errors"], [])
+        self.assertEqual(r["rollguard_errors"], [])
         self.assertEqual(r["steps"]["verify"]["exit"], 0)
         self.assertEqual(cfg["test_command"][:2], ["bash", "-c"])
         self.assertEqual(cfg["test_command"][-1], "{python}")

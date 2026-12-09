@@ -1,7 +1,7 @@
-# Copy to .github/workflows/suture.yml in your repository.
+# Copy to .github/workflows/rollguard.yml in your repository.
 # Scans and plans on every pull request and once a week. Read-only: no project code is run,
 # nothing is pushed, and the job token can only read the repository.
-name: suture
+name: rollguard
 on:
   pull_request:
   schedule:
@@ -23,8 +23,8 @@ jobs:
         with:
           python-version: "3.12"
       # Replace the ref with the full commit SHA of the release you reviewed.
-      - uses: Saivignesh-1177/suture@v0.2.0
-        id: suture
+      - uses: Saivignesh-1177/rollguard@v0.2.0
+        id: rollguard
         with:
           mode: plan
           paths: .
@@ -32,5 +32,5 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: suture-report
-          path: ${{ steps.suture.outputs.report-dir }}
+          name: rollguard-report
+          path: ${{ steps.rollguard.outputs.report-dir }}

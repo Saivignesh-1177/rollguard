@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Plan both demos from recorded advisory data
-        id: suture
+        id: rollguard
         uses: ./
         with:
           mode: plan
@@ -28,10 +28,10 @@ jobs:
           cache: tests/fixtures/cache
       - name: Outputs match the recorded demos
         env:
-          FINDINGS: ${{ steps.suture.outputs.findings }}
-          GROUPS: ${{ steps.suture.outputs.groups-planned }}
-          TOP: ${{ steps.suture.outputs.highest-priority }}
-          REPORT_DIR: ${{ steps.suture.outputs.report-dir }}
+          FINDINGS: ${{ steps.rollguard.outputs.findings }}
+          GROUPS: ${{ steps.rollguard.outputs.groups-planned }}
+          TOP: ${{ steps.rollguard.outputs.highest-priority }}
+          REPORT_DIR: ${{ steps.rollguard.outputs.report-dir }}
         run: |
           test "$FINDINGS" = "56"
           test "$GROUPS" = "4"
@@ -48,7 +48,7 @@ jobs:
           fail-on: P1
           offline: true
           cache: tests/fixtures/cache
-          report-dir: ${{ runner.temp }}/suture-report-gate
+          report-dir: ${{ runner.temp }}/rollguard-report-gate
       - name: The gate tripped
         env:
           OUTCOME: ${{ steps.gate.outcome }}
@@ -65,7 +65,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Apply on the Flask demo (advisory data recorded, pip installs are live)
-        id: suture
+        id: rollguard
         uses: ./
         with:
           mode: apply
@@ -75,10 +75,10 @@ jobs:
           no-docker: true
       - name: Two groups kept, the Flask 3 major rolled back, no pull request
         env:
-          KEPT: ${{ steps.suture.outputs.groups-kept }}
-          ROLLED: ${{ steps.suture.outputs.groups-rolled-back }}
-          FIXED: ${{ steps.suture.outputs.findings-fixed }}
-          URLS: ${{ steps.suture.outputs.pull-request-urls }}
+          KEPT: ${{ steps.rollguard.outputs.groups-kept }}
+          ROLLED: ${{ steps.rollguard.outputs.groups-rolled-back }}
+          FIXED: ${{ steps.rollguard.outputs.findings-fixed }}
+          URLS: ${{ steps.rollguard.outputs.pull-request-urls }}
         run: |
           test "$KEPT" = "2"
           test "$ROLLED" = "1"
@@ -87,5 +87,5 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: suture-report-flask-demo
-          path: ${{ steps.suture.outputs.report-dir }}
+          name: rollguard-report-flask-demo
+          path: ${{ steps.rollguard.outputs.report-dir }}

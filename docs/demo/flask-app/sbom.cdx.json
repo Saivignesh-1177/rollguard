@@ -7,7 +7,7 @@
       "components": [
         {
           "type": "application",
-          "name": "suture",
+          "name": "rollguard",
           "version": "0.1.0"
         }
       ]
@@ -25,11 +25,11 @@
       "purl": "pkg:pypi/flask@2.2.2",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "requirements.txt"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "true"
         }
       ]
@@ -41,11 +41,11 @@
       "purl": "pkg:pypi/werkzeug@2.2.2",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "requirements.txt"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "true"
         }
       ]
@@ -57,11 +57,11 @@
       "purl": "pkg:pypi/jinja2@3.1.2",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "requirements.txt"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "true"
         }
       ]
@@ -73,11 +73,11 @@
       "purl": "pkg:pypi/requests@2.25.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "requirements.txt"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "true"
         }
       ]
@@ -89,11 +89,11 @@
       "purl": "pkg:pypi/pyjwt@1.7.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "requirements.txt"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "true"
         }
       ]

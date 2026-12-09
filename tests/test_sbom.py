@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from suture import sbom
+from rollguard import sbom
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 

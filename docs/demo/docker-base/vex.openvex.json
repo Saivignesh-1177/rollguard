@@ -1,11 +1,11 @@
 {
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "urn:uuid:aa42254b-5cf4-544a-cbf9-f0d39c7d3537",
-  "author": "SUTURE automated remediation",
+  "author": "Rollguard automated remediation",
   "role": "Document Creator",
   "timestamp": "2026-12-07T17:47:48Z",
   "version": 1,
-  "tooling": "suture 0.1.0",
+  "tooling": "rollguard 0.1.0",
   "statements": [
     {
       "vulnerability": {

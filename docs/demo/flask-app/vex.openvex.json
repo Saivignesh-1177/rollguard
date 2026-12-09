@@ -1,11 +1,11 @@
 {
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "urn:uuid:b4630fac-5018-90cc-9dac-e5986ca14945",
-  "author": "SUTURE automated remediation",
+  "author": "Rollguard automated remediation",
   "role": "Document Creator",
   "timestamp": "2026-12-07T17:45:08Z",
   "version": 1,
-  "tooling": "suture 0.1.0",
+  "tooling": "rollguard 0.1.0",
   "statements": [
     {
       "vulnerability": {
@@ -478,7 +478,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "SUTURE static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
+      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     },
     {
       "vulnerability": {
@@ -498,7 +498,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "SUTURE static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
+      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     },
     {
       "vulnerability": {
@@ -521,7 +521,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "SUTURE static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
+      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     },
     {
       "vulnerability": {
@@ -544,7 +544,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "SUTURE static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
+      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     },
     {
       "vulnerability": {
@@ -567,7 +567,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "SUTURE static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
+      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     },
     {
       "vulnerability": {
@@ -590,7 +590,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "SUTURE static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
+      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     },
     {
       "vulnerability": {
@@ -612,7 +612,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "SUTURE static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
+      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     },
     {
       "vulnerability": {
@@ -635,7 +635,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "SUTURE static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
+      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     },
     {
       "vulnerability": {
@@ -658,7 +658,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "SUTURE static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
+      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     },
     {
       "vulnerability": {
@@ -681,7 +681,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "SUTURE static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
+      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     },
     {
       "vulnerability": {
@@ -704,7 +704,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "SUTURE static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
+      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     },
     {
       "vulnerability": {
@@ -727,7 +727,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "SUTURE static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
+      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     }
   ]
 }

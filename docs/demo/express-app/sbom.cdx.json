@@ -7,7 +7,7 @@
       "components": [
         {
           "type": "application",
-          "name": "suture",
+          "name": "rollguard",
           "version": "0.1.0"
         }
       ]
@@ -25,11 +25,11 @@
       "purl": "pkg:npm/accepts@1.3.8",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -41,11 +41,11 @@
       "purl": "pkg:npm/array-flatten@1.1.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -57,11 +57,11 @@
       "purl": "pkg:npm/body-parser@1.19.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -73,11 +73,11 @@
       "purl": "pkg:npm/buffer-equal-constant-time@1.0.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -89,11 +89,11 @@
       "purl": "pkg:npm/bytes@3.1.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -105,11 +105,11 @@
       "purl": "pkg:npm/content-disposition@0.5.3",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -121,11 +121,11 @@
       "purl": "pkg:npm/content-type@1.0.5",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -137,11 +137,11 @@
       "purl": "pkg:npm/cookie@0.4.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -153,11 +153,11 @@
       "purl": "pkg:npm/cookie-signature@1.0.6",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -169,11 +169,11 @@
       "purl": "pkg:npm/debug@2.6.9",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -185,11 +185,11 @@
       "purl": "pkg:npm/depd@1.1.2",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -201,11 +201,11 @@
       "purl": "pkg:npm/destroy@1.0.4",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -217,11 +217,11 @@
       "purl": "pkg:npm/ecdsa-sig-formatter@1.0.11",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -233,11 +233,11 @@
       "purl": "pkg:npm/ee-first@1.1.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -249,11 +249,11 @@
       "purl": "pkg:npm/encodeurl@1.0.4",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -265,11 +265,11 @@
       "purl": "pkg:npm/escape-html@1.0.3",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -281,11 +281,11 @@
       "purl": "pkg:npm/etag@1.8.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -297,11 +297,11 @@
       "purl": "pkg:npm/express@4.17.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "true"
         }
       ]
@@ -313,11 +313,11 @@
       "purl": "pkg:npm/finalhandler@1.1.2",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -329,11 +329,11 @@
       "purl": "pkg:npm/forwarded@0.2.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -345,11 +345,11 @@
       "purl": "pkg:npm/fresh@0.5.2",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -361,11 +361,11 @@
       "purl": "pkg:npm/http-errors@1.7.2",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -377,11 +377,11 @@
       "purl": "pkg:npm/iconv-lite@0.4.24",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -393,11 +393,11 @@
       "purl": "pkg:npm/inherits@2.0.3",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -409,11 +409,11 @@
       "purl": "pkg:npm/ipaddr.js@1.9.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -425,11 +425,11 @@
       "purl": "pkg:npm/jsonwebtoken@8.5.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "true"
         }
       ]
@@ -441,11 +441,11 @@
       "purl": "pkg:npm/ms@2.1.3",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -457,11 +457,11 @@
       "purl": "pkg:npm/jwa@1.4.2",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -473,11 +473,11 @@
       "purl": "pkg:npm/jws@3.2.3",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -489,11 +489,11 @@
       "purl": "pkg:npm/lodash@4.17.15",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "true"
         }
       ]
@@ -505,11 +505,11 @@
       "purl": "pkg:npm/lodash.includes@4.3.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -521,11 +521,11 @@
       "purl": "pkg:npm/lodash.isboolean@3.0.3",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -537,11 +537,11 @@
       "purl": "pkg:npm/lodash.isinteger@4.0.4",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -553,11 +553,11 @@
       "purl": "pkg:npm/lodash.isnumber@3.0.3",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -569,11 +569,11 @@
       "purl": "pkg:npm/lodash.isplainobject@4.0.6",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -585,11 +585,11 @@
       "purl": "pkg:npm/lodash.isstring@4.0.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -601,11 +601,11 @@
       "purl": "pkg:npm/lodash.once@4.1.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -617,11 +617,11 @@
       "purl": "pkg:npm/media-typer@0.3.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -633,11 +633,11 @@
       "purl": "pkg:npm/merge-descriptors@1.0.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -649,11 +649,11 @@
       "purl": "pkg:npm/methods@1.1.2",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -665,11 +665,11 @@
       "purl": "pkg:npm/mime@1.6.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -681,11 +681,11 @@
       "purl": "pkg:npm/mime-db@1.52.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -697,11 +697,11 @@
       "purl": "pkg:npm/mime-types@2.1.35",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -713,11 +713,11 @@
       "purl": "pkg:npm/ms@2.0.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -729,11 +729,11 @@
       "purl": "pkg:npm/negotiator@0.6.3",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -745,11 +745,11 @@
       "purl": "pkg:npm/on-finished@2.3.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -761,11 +761,11 @@
       "purl": "pkg:npm/parseurl@1.3.3",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -777,11 +777,11 @@
       "purl": "pkg:npm/path-to-regexp@0.1.7",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -793,11 +793,11 @@
       "purl": "pkg:npm/proxy-addr@2.0.8",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -809,11 +809,11 @@
       "purl": "pkg:npm/qs@6.7.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -825,11 +825,11 @@
       "purl": "pkg:npm/range-parser@1.2.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -841,11 +841,11 @@
       "purl": "pkg:npm/raw-body@2.4.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -857,11 +857,11 @@
       "purl": "pkg:npm/safe-buffer@5.1.2",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -873,11 +873,11 @@
       "purl": "pkg:npm/safer-buffer@2.1.2",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -889,11 +889,11 @@
       "purl": "pkg:npm/semver@5.7.3",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -905,11 +905,11 @@
       "purl": "pkg:npm/send@0.17.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -921,11 +921,11 @@
       "purl": "pkg:npm/ms@2.1.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -937,11 +937,11 @@
       "purl": "pkg:npm/serve-static@1.14.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -953,11 +953,11 @@
       "purl": "pkg:npm/setprototypeof@1.1.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -969,11 +969,11 @@
       "purl": "pkg:npm/statuses@1.5.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -985,11 +985,11 @@
       "purl": "pkg:npm/toidentifier@1.0.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -1001,11 +1001,11 @@
       "purl": "pkg:npm/type-is@1.6.18",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -1017,11 +1017,11 @@
       "purl": "pkg:npm/unpipe@1.0.0",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -1033,11 +1033,11 @@
       "purl": "pkg:npm/utils-merge@1.0.1",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]
@@ -1049,11 +1049,11 @@
       "purl": "pkg:npm/vary@1.1.2",
       "properties": [
         {
-          "name": "suture:source",
+          "name": "rollguard:source",
           "value": "package-lock.json"
         },
         {
-          "name": "suture:direct",
+          "name": "rollguard:direct",
           "value": "false"
         }
       ]

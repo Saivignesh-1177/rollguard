@@ -1,4 +1,4 @@
-name: "SUTURE dependency remediation"
+name: "Rollguard dependency remediation"
 description: "Scan dependencies for known advisories, plan grouped upgrades, apply them, run your tests and roll back a group that breaks."
 author: "Saivignesh-1177"
 branding:
@@ -19,7 +19,7 @@ inputs:
     required: false
     default: ""
   report-dir:
-    description: "Where report.md, evidence.json, vex.openvex.json, sbom.cdx.json and summary.md are written. Empty uses $RUNNER_TEMP/suture-report, outside the checkout, so the report does not make the tree dirty and apply can use a git worktree."
+    description: "Where report.md, evidence.json, vex.openvex.json, sbom.cdx.json and summary.md are written. Empty uses $RUNNER_TEMP/rollguard-report, outside the checkout, so the report does not make the tree dirty and apply can use a git worktree."
     required: false
     default: ""
   offline:
@@ -80,29 +80,29 @@ runs:
   using: "composite"
   steps:
     # Inputs reach the scripts only through env, never by interpolation into the shell line.
-    - name: Run suture
+    - name: Run rollguard
       id: run
       shell: bash
       env:
-        SUTURE_MODE: ${{ inputs.mode }}
-        SUTURE_PATHS: ${{ inputs.paths }}
-        SUTURE_FAIL_ON: ${{ inputs.fail-on }}
-        SUTURE_REPORT_DIR: ${{ inputs.report-dir }}
-        SUTURE_OFFLINE: ${{ inputs.offline }}
-        SUTURE_CACHE: ${{ inputs.cache }}
-        SUTURE_NO_DOCKER: ${{ inputs.no-docker }}
-        SUTURE_ACTION_PATH: ${{ github.action_path }}
+        ROLLGUARD_MODE: ${{ inputs.mode }}
+        ROLLGUARD_PATHS: ${{ inputs.paths }}
+        ROLLGUARD_FAIL_ON: ${{ inputs.fail-on }}
+        ROLLGUARD_REPORT_DIR: ${{ inputs.report-dir }}
+        ROLLGUARD_OFFLINE: ${{ inputs.offline }}
+        ROLLGUARD_CACHE: ${{ inputs.cache }}
+        ROLLGUARD_NO_DOCKER: ${{ inputs.no-docker }}
+        ROLLGUARD_ACTION_PATH: ${{ github.action_path }}
       run: |
         set -euo pipefail
         PY="$(command -v python3 || command -v python || true)"
         if [ -z "$PY" ]; then
-          echo "::error::suture needs Python 3.10 or newer on the runner; add actions/setup-python before this step."
+          echo "::error::rollguard needs Python 3.10 or newer on the runner; add actions/setup-python before this step."
           exit 2
         fi
-        "$PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else "suture needs Python 3.10 or newer")'
+        "$PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else "rollguard needs Python 3.10 or newer")'
         # The package is stdlib only, so it runs from the action checkout with nothing installed.
         # sys.path is set in-process so PYTHONPATH does not leak into the project's own test run.
-        "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from suture import gha; sys.exit(gha.main())' "$SUTURE_ACTION_PATH"
+        "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from rollguard import gha; sys.exit(gha.main())' "$ROLLGUARD_ACTION_PATH"
 
     - name: Open a pull request in this repository
       id: pr
@@ -128,7 +128,7 @@ runs:
           git -C "$path" -c "http.extraheader=AUTHORIZATION: basic $auth" push \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "refs/heads/$branch:refs/heads/$branch"
           url="$(gh pr create --repo "$GITHUB_REPOSITORY" --head "$branch" --base "$BASE" \
-            --title "suture: verified dependency upgrades in $path" --body-file "$body")"
+            --title "rollguard: verified dependency upgrades in $path" --body-file "$body")"
           echo "opened $url"
           urls="$urls $url"
         done < "$REPORT_DIR/branches.tsv"

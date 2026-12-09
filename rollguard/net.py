@@ -1,6 +1,6 @@
 """Tiny HTTP client with a content-addressed response cache.
 
-Every network answer SUTURE uses (OSV, EPSS, KEV, PyPI, npm, Docker Hub) goes
+Every network answer Rollguard uses (OSV, EPSS, KEV, PyPI, npm, Docker Hub) goes
 through `Fetcher`. In online mode responses are written to the cache. In
 offline mode only the cache is read, and a miss raises `OfflineMiss`, so a
 scan never silently reaches the network. The test fixtures are simply a
@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-USER_AGENT = "suture/0.1 (+https://github.com/Saivignesh-1177/suture)"
+USER_AGENT = "rollguard/0.1 (+https://github.com/Saivignesh-1177/rollguard)"
 
 
 class OfflineMiss(RuntimeError):

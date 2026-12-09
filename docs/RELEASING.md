@@ -4,13 +4,13 @@ Nothing here runs automatically. Each step is done by hand by the maintainer.
 
 ## Version tag
 
-1. Bump `version` in `pyproject.toml` and `__version__` in `suture/__init__.py`.
+1. Bump `version` in `pyproject.toml` and `__version__` in `rollguard/__init__.py`.
 2. Merge to `main`, then tag that commit `vX.Y.Z` and push the tag.
 3. Create a GitHub release from the tag. Users of the action should pin the
    release's full commit SHA, with the tag as a comment, as the example
    workflows show.
 
-A moving major tag (`v0`) is common for actions, but SUTURE does not publish
+A moving major tag (`v0`) is common for actions, but Rollguard does not publish
 one: a SHA pin is what the examples ask for.
 
 ## GitHub Marketplace listing
@@ -23,7 +23,7 @@ checked 2026-12-08:
   one does; other files in the repository are allowed.
 - The action `name` must be unique on the Marketplace and must not match a
   GitHub user, organization, Marketplace category or reserved GitHub feature
-  name. Ours is `SUTURE dependency remediation`; check the Marketplace search
+  name. Ours is `Rollguard dependency remediation`; check the Marketplace search
   before the first listing.
 - The metadata syntax page
   (https://docs.github.com/en/actions/sharing-automations/creating-actions/metadata-syntax-for-github-actions)
@@ -43,8 +43,8 @@ checked 2026-12-08:
 
 What publishing would take:
 
-- The name: `https://pypi.org/pypi/suture/json` returned 404 on 2026-12-08,
-  so `suture` looked free. PyPI can still refuse a name that is too close to
+- The name: `https://pypi.org/pypi/rollguard/json` returned 404 on 2026-12-09,
+  so `rollguard` looked free. PyPI can still refuse a name that is too close to
   an existing one; register it on TestPyPI first to find out.
 - A PyPI account with 2FA, and a Trusted Publisher entry on PyPI that names
   this repository, a release workflow file and an environment (for example

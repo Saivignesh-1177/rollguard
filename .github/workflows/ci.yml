@@ -23,5 +23,5 @@ jobs:
         run: python -m unittest -v
       - name: Offline plan of the demos
         run: |
-          python -m suture plan examples/flask-app --offline --cache tests/fixtures/cache --no-syft
-          python -m suture report examples/express-app --offline --cache tests/fixtures/cache --no-syft --out-dir out
+          python -m rollguard plan examples/flask-app --offline --cache tests/fixtures/cache --no-syft
+          python -m rollguard report examples/express-app --offline --cache tests/fixtures/cache --no-syft --out-dir out

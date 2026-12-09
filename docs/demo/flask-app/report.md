@@ -1,8 +1,8 @@
-# SUTURE remediation report: flask-demo
+# Rollguard remediation report: flask-demo
 
-Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
+Generated 2026-12-07T17:45:08Z by rollguard 0.1.0 (online).
 
-> SUTURE is defensive remediation tooling. It contains no exploit code and does not attempt exploitation; 'reachable' means an import path exists, not that an attack was performed.
+> Rollguard is defensive remediation tooling. It contains no exploit code and does not attempt exploitation; 'reachable' means an import path exists, not that an attack was performed.
 
 ## Summary
 
@@ -64,154 +64,154 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 - Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N, 30 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 1.25% chance of exploitation activity in the next 30 days (higher than 70% of all scored CVEs), 2.2 of 35 points.
 - Reachability (imported): imported by first-party code at app.py:2, 15 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 57/100, P2: fix in this cycle.
 
 **CVE-2024-56201** in jinja2 3.1.2: Jinja has a sandbox breakout through malicious filenames
 - Severity: CVSS base 8.8 (High) computed from CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H, 35 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.31% chance of exploitation activity in the next 30 days (higher than 25% of all scored CVEs), 0.5 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 56/100, P2: fix in this cycle.
 
 **CVE-2024-34069** in werkzeug 2.2.2: Werkzeug debugger vulnerable to remote execution when interacting with attacker controlled domain
 - Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H, 30 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 3.40% chance of exploitation activity in the next 30 days (higher than 89% of all scored CVEs), 5.9 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 56/100, P2: fix in this cycle.
 
 **CVE-2023-32681** in requests 2.25.1: Unintended leak of Proxy-Authorization header in requests
 - Severity: CVSS base 6.1 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:H/I:N/A:N, 24 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 2.97% chance of exploitation activity in the next 30 days (higher than 88% of all scored CVEs), 5.2 of 35 points.
 - Reachability (imported): imported by first-party code at app.py:3, 15 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 55/100, P2: fix in this cycle.
 
 **CVE-2023-25577** in werkzeug 2.2.2: High resource usage when parsing multipart form data with many fields
 - Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H, 30 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 1.43% chance of exploitation activity in the next 30 days (higher than 74% of all scored CVEs), 2.5 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 53/100, P2: fix in this cycle.
 
 **CVE-2024-56326** in jinja2 3.1.2: Jinja has a sandbox breakout through indirect reference to format method
 - Severity: CVSS base 7.8 (High) computed from CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H, 31 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.52% chance of exploitation activity in the next 30 days (higher than 46% of all scored CVEs), 0.9 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 52/100, P2: fix in this cycle.
 
 **CVE-2024-49767** in werkzeug 2.2.2: Werkzeug possible resource exhaustion when parsing file data in forms
 - Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H, 30 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 1.09% chance of exploitation activity in the next 30 days (higher than 67% of all scored CVEs), 1.9 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 52/100, P2: fix in this cycle.
 
 **CVE-2024-35195** in requests 2.25.1: Requests `Session` object does not verify requests after making first request with verify=False
 - Severity: CVSS base 5.6 (Medium) computed from CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:H/I:H/A:N, 22 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.34% chance of exploitation activity in the next 30 days (higher than 29% of all scored CVEs), 0.6 of 35 points.
 - Reachability (imported): imported by first-party code at app.py:3, 15 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 48/100, P2: fix in this cycle.
 
 **CVE-2024-47081** in requests 2.25.1: Requests vulnerable to .netrc credentials leak via malicious URLs
 - Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:N/A:N, 21 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 1.02% chance of exploitation activity in the next 30 days (higher than 65% of all scored CVEs), 1.8 of 35 points.
 - Reachability (imported): imported by first-party code at app.py:3, 15 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 48/100, P2: fix in this cycle.
 
 **CVE-2023-46136** in werkzeug 2.2.2: Werkzeug DoS: High resource usage when parsing multipart/form-data containing a large part with CR/LF character at the beginning
 - Severity: CVSS base 5.7 (Medium) computed from CVSS:3.1/AV:A/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H, 23 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 1.29% chance of exploitation activity in the next 30 days (higher than 71% of all scored CVEs), 2.3 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 45/100, P2: fix in this cycle.
 
 **CVE-2026-27205** in flask 2.2.2: Flask session does not add `Vary: Cookie` header when accessed in some ways
 - Severity: CVSS base 4.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N, 17 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.40% chance of exploitation activity in the next 30 days (higher than 37% of all scored CVEs), 0.7 of 35 points.
 - Reachability (imported): imported by first-party code at app.py:2, 15 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 43/100, P3: schedule.
 
 **CVE-2024-22195** in jinja2 3.1.2: Jinja vulnerable to HTML attribute injection when passing user input as keys to xmlattr filter
 - Severity: CVSS base 5.4 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N, 22 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.89% chance of exploitation activity in the next 30 days (higher than 61% of all scored CVEs), 1.6 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 43/100, P3: schedule.
 
 **CVE-2024-34064** in jinja2 3.1.2: Jinja vulnerable to HTML attribute injection when passing user input as keys to xmlattr filter
 - Severity: CVSS base 5.4 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N, 22 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.98% chance of exploitation activity in the next 30 days (higher than 63% of all scored CVEs), 1.7 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 43/100, P3: schedule.
 
 **CVE-2025-27516** in jinja2 3.1.2: Jinja2 vulnerable to sandbox breakout through attr filter selecting format method
 - Severity: advisory label MODERATE (CVSS 4.0 vector present, not scored in phase 1), treated as 5.5 (Medium), 22 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.51% chance of exploitation activity in the next 30 days (higher than 45% of all scored CVEs), 0.9 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 43/100, P3: schedule.
 
 **CVE-2026-25645** in requests 2.25.1: Requests has Insecure Temp File Reuse in its extract_zipped_paths() utility function
 - Severity: CVSS base 4.4 (Medium) computed from CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:N/I:H/A:N, 18 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.31% chance of exploitation activity in the next 30 days (higher than 25% of all scored CVEs), 0.5 of 35 points.
 - Reachability (imported): imported by first-party code at app.py:3, 15 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 43/100, P3: schedule.
 
 **CVE-2024-49766** in werkzeug 2.2.2: Werkzeug safe_join not safe on Windows
 - Severity: advisory label MODERATE (CVSS 4.0 vector present, not scored in phase 1), treated as 5.5 (Medium), 22 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.78% chance of exploitation activity in the next 30 days (higher than 57% of all scored CVEs), 1.4 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 43/100, P3: schedule.
 
 **CVE-2025-66221** in werkzeug 2.2.2: Werkzeug safe_join() allows Windows special device names
 - Severity: advisory label MODERATE (CVSS 4.0 vector present, not scored in phase 1), treated as 5.5 (Medium), 22 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.55% chance of exploitation activity in the next 30 days (higher than 47% of all scored CVEs), 1.0 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 43/100, P3: schedule.
 
 **CVE-2026-102598** in werkzeug 2.2.2: Werkzeug safe_join() allows Windows special device names
 - Severity: advisory label MODERATE (CVSS 4.0 vector present, not scored in phase 1), treated as 5.5 (Medium), 22 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.37% chance of exploitation activity in the next 30 days (higher than 33% of all scored CVEs), 0.6 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 43/100, P3: schedule.
 
 **CVE-2026-21860** in werkzeug 2.2.2: Werkzeug safe_join() allows Windows special device names with compound extensions
 - Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L, 21 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.47% chance of exploitation activity in the next 30 days (higher than 43% of all scored CVEs), 0.8 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 42/100, P3: schedule.
 
 **CVE-2026-27199** in werkzeug 2.2.2: Werkzeug safe_join() allows Windows special device names
 - Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L, 21 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.62% chance of exploitation activity in the next 30 days (higher than 51% of all scored CVEs), 1.1 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 42/100, P3: schedule.
 
 **CVE-2023-23934** in werkzeug 2.2.2: Incorrect parsing of nameless cookies leads to __Host- cookies bypass
 - Severity: CVSS base 2.6 (Low) computed from CVSS:3.1/AV:A/AC:H/PR:N/UI:R/S:U/C:N/I:L/A:N, 10 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.52% chance of exploitation activity in the next 30 days (higher than 46% of all scored CVEs), 0.9 of 35 points.
 - Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Total 31/100, P3: schedule.
 
 **CVE-2026-102268** in pyjwt 1.7.1: PyJWT: Asymmetric-PEM detection bypass: whitespace/line-ending-mutated public keys skip the HS/asymmetric confusion guard
 - Severity: CVSS base 9.1 (Critical) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N, 36 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.27% chance of exploitation activity in the next 30 days (higher than 20% of all scored CVEs), 0.5 of 35 points.
 - Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Halved because no import path was found.
 - Total 23/100, P4: track.
 
@@ -219,7 +219,7 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 - Severity: CVSS base 7.4 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N, 30 of 40 points.
 - Exploitation: not in CISA KEV and no EPSS score (no CVE id, or EPSS unavailable), given a neutral 5 of 35 points.
 - Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Halved because no import path was found.
 - Total 22/100, P4: track.
 
@@ -227,7 +227,7 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 - Severity: CVSS base 7.4 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N, 30 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 1.35% chance of exploitation activity in the next 30 days (higher than 73% of all scored CVEs), 2.4 of 35 points.
 - Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Halved because no import path was found.
 - Total 21/100, P4: track.
 
@@ -235,7 +235,7 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 - Severity: CVSS base 7.4 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N, 30 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.16% chance of exploitation activity in the next 30 days (higher than 5% of all scored CVEs), 0.3 of 35 points.
 - Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Halved because no import path was found.
 - Total 20/100, P4: track.
 
@@ -243,7 +243,7 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 - Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N, 30 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.29% chance of exploitation activity in the next 30 days (higher than 24% of all scored CVEs), 0.5 of 35 points.
 - Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Halved because no import path was found.
 - Total 20/100, P4: track.
 
@@ -251,7 +251,7 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 - Severity: CVSS base 7.4 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N, 30 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.43% chance of exploitation activity in the next 30 days (higher than 39% of all scored CVEs), 0.7 of 35 points.
 - Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Halved because no import path was found.
 - Total 20/100, P4: track.
 
@@ -259,7 +259,7 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 - Severity: CVSS base 7.0 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:H, 28 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.19% chance of exploitation activity in the next 30 days (higher than 10% of all scored CVEs), 0.3 of 35 points.
 - Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Halved because no import path was found.
 - Total 19/100, P4: track.
 
@@ -267,7 +267,7 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 - Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L, 21 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.43% chance of exploitation activity in the next 30 days (higher than 39% of all scored CVEs), 0.7 of 35 points.
 - Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Halved because no import path was found.
 - Total 16/100, P4: track.
 
@@ -275,7 +275,7 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 - Severity: CVSS base 4.8 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N, 19 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.22% chance of exploitation activity in the next 30 days (higher than 14% of all scored CVEs), 0.4 of 35 points.
 - Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Halved because no import path was found.
 - Total 15/100, P4: track.
 
@@ -283,7 +283,7 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 - Severity: CVSS base 4.4 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:N/A:H, 18 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.21% chance of exploitation activity in the next 30 days (higher than 12% of all scored CVEs), 0.4 of 35 points.
 - Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Halved because no import path was found.
 - Total 14/100, P4: track.
 
@@ -291,7 +291,7 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 - Severity: CVSS base 4.2 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:N, 17 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.21% chance of exploitation activity in the next 30 days (higher than 12% of all scored CVEs), 0.4 of 35 points.
 - Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Halved because no import path was found.
 - Total 14/100, P4: track.
 
@@ -299,7 +299,7 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 - Severity: CVSS base 3.7 (Low) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L, 15 of 40 points.
 - Exploitation: not in CISA KEV. EPSS gives a 0.40% chance of exploitation activity in the next 30 days (higher than 36% of all scored CVEs), 0.7 of 35 points.
 - Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.
-- Exposure: suture.json marks this service internet-facing, 10 of 10 points.
+- Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.
 - Halved because no import path was found.
 - Total 13/100, P4: track.
 
@@ -307,7 +307,7 @@ Generated 2026-12-07T17:45:08Z by suture 0.1.0 (online).
 
 ## Changes
 
-Workspace: git, branch `suture/remediate-20261207-114413`.
+Workspace: git, branch `rollguard/remediate-20261207-114413`.
 
 Baseline before any change: install passed (8.34s), tests passed (1.0s), behaviour passed (1.57s).
 
@@ -358,7 +358,7 @@ Traceback (most recent call last):
     from app import app, upstream_request
   File "<workspace>\app.py", line 2, in <module>
     from flask import Flask, Markup, jsonify, render_template_string, request
-ImportError: cannot import name 'Markup' from 'flask' (<workspace>\.suture-venv\Lib\site-packages\flask\__init__.py)
+ImportError: cannot import name 'Markup' from 'flask' (<workspace>\.rollguard-venv\Lib\site-packages\flask\__init__.py)
 
 
 ----------------------------------------------------------------------
@@ -438,4 +438,4 @@ FAILED (errors=1)
 
 ## Method
 
-Scores add CVSS severity (40), exploitation evidence from CISA KEV or FIRST EPSS (35), an import-level reachability hint (15) and exposure from suture.json (10); no import path halves the total. Every change was made in a separate workspace, verified with the project's own tests, a container smoke check where a Dockerfile exists, and a behaviour diff where configured. Failed groups were rolled back automatically. OpenVEX statements are in vex.openvex.json.
+Scores add CVSS severity (40), exploitation evidence from CISA KEV or FIRST EPSS (35), an import-level reachability hint (15) and exposure from rollguard.json (10); no import path halves the total. Every change was made in a separate workspace, verified with the project's own tests, a container smoke check where a Dockerfile exists, and a behaviour diff where configured. Failed groups were rolled back automatically. OpenVEX statements are in vex.openvex.json.

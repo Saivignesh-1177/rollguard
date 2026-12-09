@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from suture import gha
-from suture.cli import main
+from rollguard import gha
+from rollguard.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
 EX = ROOT / "examples"
@@ -26,7 +26,7 @@ def tree_digest(root: Path) -> str:
 def run_action(env: dict) -> tuple[int, dict, str, str]:
     with tempfile.TemporaryDirectory() as td:
         out, summary = Path(td) / "out", Path(td) / "summary.md"
-        env = {"SUTURE_OFFLINE": "true", "SUTURE_CACHE": str(FIX), "SUTURE_REPORT_DIR": str(Path(td) / "r"),
+        env = {"ROLLGUARD_OFFLINE": "true", "ROLLGUARD_CACHE": str(FIX), "ROLLGUARD_REPORT_DIR": str(Path(td) / "r"),
                "GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summary)} | env
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -57,44 +57,44 @@ class Helpers(unittest.TestCase):
 class ActionMain(unittest.TestCase):
     def test_plan_two_paths(self):
         before = tree_digest(EX)
-        code, out, summary, _ = run_action({"SUTURE_MODE": "plan", "SUTURE_PATHS": f"{EX / 'flask-app'}\n{EX / 'express-app'}"})
+        code, out, summary, _ = run_action({"ROLLGUARD_MODE": "plan", "ROLLGUARD_PATHS": f"{EX / 'flask-app'}\n{EX / 'express-app'}"})
         self.assertEqual(code, 0)
         self.assertEqual(out["findings"], "56")
         self.assertEqual(out["groups-planned"], "4")
         self.assertEqual(out["highest-priority"], "P1")
         self.assertEqual(out["branches"], "0")
-        self.assertIn("## SUTURE plan", summary)
+        self.assertIn("## Rollguard plan", summary)
         self.assertIn("Planned groups in", summary)
         self.assertEqual(tree_digest(EX), before, "plan must not change the project")
 
     def test_fail_on_trips(self):
-        code, out, _, log = run_action({"SUTURE_MODE": "scan", "SUTURE_PATHS": str(EX / "express-app"), "SUTURE_FAIL_ON": "p1"})
+        code, out, _, log = run_action({"ROLLGUARD_MODE": "scan", "ROLLGUARD_PATHS": str(EX / "express-app"), "ROLLGUARD_FAIL_ON": "p1"})
         self.assertEqual(code, 1)
         self.assertIn("::error::open findings at P1", log)
 
     def test_bad_inputs_rejected(self):
-        self.assertEqual(run_action({"SUTURE_MODE": "deploy"})[0], 2)
-        self.assertEqual(run_action({"SUTURE_MODE": "scan", "SUTURE_FAIL_ON": "high"})[0], 2)
+        self.assertEqual(run_action({"ROLLGUARD_MODE": "deploy"})[0], 2)
+        self.assertEqual(run_action({"ROLLGUARD_MODE": "scan", "ROLLGUARD_FAIL_ON": "high"})[0], 2)
 
     def test_apply_refused_on_untrusted_events(self):
-        code, _, _, log = run_action({"SUTURE_MODE": "apply", "GITHUB_EVENT_NAME": "pull_request_target",
-                                      "SUTURE_PATHS": str(EX / "flask-app")})
+        code, _, _, log = run_action({"ROLLGUARD_MODE": "apply", "GITHUB_EVENT_NAME": "pull_request_target",
+                                      "ROLLGUARD_PATHS": str(EX / "flask-app")})
         self.assertEqual(code, 2)
         self.assertIn("refuses", log)
 
     def test_missing_path_is_reported_not_raised(self):
-        code, _, summary, log = run_action({"SUTURE_MODE": "scan", "SUTURE_PATHS": "no/such/dir"})
+        code, _, summary, log = run_action({"ROLLGUARD_MODE": "scan", "ROLLGUARD_PATHS": "no/such/dir"})
         self.assertEqual(code, 3)
         self.assertIn("not a directory", summary)
-        self.assertIn("::error::suture failed on no/such/dir", log)
+        self.assertIn("::error::rollguard failed on no/such/dir", log)
 
     def test_default_report_dir_is_outside_the_checkout(self):
         with tempfile.TemporaryDirectory() as td:
-            env = {"SUTURE_MODE": "scan", "SUTURE_PATHS": str(EX / "flask-app"), "SUTURE_OFFLINE": "true",
-                   "SUTURE_CACHE": str(FIX), "RUNNER_TEMP": td, "GITHUB_OUTPUT": str(Path(td) / "o")}
+            env = {"ROLLGUARD_MODE": "scan", "ROLLGUARD_PATHS": str(EX / "flask-app"), "ROLLGUARD_OFFLINE": "true",
+                   "ROLLGUARD_CACHE": str(FIX), "RUNNER_TEMP": td, "GITHUB_OUTPUT": str(Path(td) / "o")}
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(gha.main(env), 0)
-            self.assertTrue((Path(td) / "suture-report" / "evidence.json").is_file())
+            self.assertTrue((Path(td) / "rollguard-report" / "evidence.json").is_file())
 
 
 class Quickstart(unittest.TestCase):
@@ -109,7 +109,7 @@ class Quickstart(unittest.TestCase):
         self.assertIn("requirements.txt: 5 entries, 5 pinned", text)
         self.assertIn("33 findings", text)
         self.assertIn("G1", text)
-        self.assertIn("suture apply", text)
+        self.assertIn("rollguard apply", text)
         self.assertEqual(tree_digest(EX / "flask-app"), before)
 
     def test_empty_directory(self):

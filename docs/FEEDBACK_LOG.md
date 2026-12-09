@@ -1,6 +1,6 @@
 # Feedback log
 
-One row per report from someone who tried SUTURE: an issue, a discussion, a
+One row per report from someone who tried Rollguard: an issue, a discussion, a
 field trial result or a message. It records what was asked and what was
 decided, so the same question gets the same answer and declined ideas keep
 their reason. How reports are handled is in

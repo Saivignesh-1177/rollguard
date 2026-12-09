@@ -1,13 +1,13 @@
 name: It broke my project
-description: SUTURE kept a change that broke your build, tests or app, or changed files it should not have.
+description: Rollguard kept a change that broke your build, tests or app, or changed files it should not have.
 title: "[broke] "
 labels: [bug, broke-a-project]
 body:
   - type: markdown
     attributes:
       value: |
-        This is the report that matters most. A kept group that breaks something means verification missed it, and that is the thing SUTURE exists to prevent.
-        Please remove anything private (internal package names, hostnames, tokens) before posting. Security problems in SUTURE itself go through private reporting (see SECURITY.md).
+        This is the report that matters most. A kept group that breaks something means verification missed it, and that is the thing Rollguard exists to prevent.
+        Please remove anything private (internal package names, hostnames, tokens) before posting. Security problems in Rollguard itself go through private reporting (see SECURITY.md).
   - type: dropdown
     id: how
     attributes:
@@ -46,12 +46,12 @@ body:
     id: tests
     attributes:
       label: Why the tests did not catch it
-      description: If you know. For example, the broken path has no test, or the test command in suture.json skips it.
+      description: If you know. For example, the broken path has no test, or the test command in rollguard.json skips it.
   - type: input
     id: version
     attributes:
-      label: SUTURE version
-      placeholder: output of suture --version, or the action ref
+      label: Rollguard version
+      placeholder: output of rollguard --version, or the action ref
     validations:
       required: true
   - type: input

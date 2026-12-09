@@ -1,4 +1,4 @@
-"""A small Flask service used as a SUTURE demo target."""
+"""A small Flask service used as a Rollguard demo target."""
 from flask import Flask, Markup, jsonify, render_template_string, request
 import requests
 

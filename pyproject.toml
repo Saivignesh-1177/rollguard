@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "suture"
+name = "rollguard"
 version = "0.2.0"
 description = "Safe vulnerability remediation: find, prove, fix with the smallest change, verify, roll back."
 readme = "README.md"
@@ -17,7 +17,8 @@ classifiers = [
 ]
 
 [project.scripts]
-suture = "suture.cli:main"
+rollguard = "rollguard.cli:main"
+suture = "suture:main"  # deprecated alias, removed in the next release
 
 [tool.setuptools]
-packages = ["suture"]
+packages = ["rollguard", "suture"]

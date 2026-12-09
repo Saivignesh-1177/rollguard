@@ -7,7 +7,7 @@ Score (0 to 100) is a sum of four parts, each reported in words:
                            (EPSS of 0.2 or more already means "very likely")
   reachability  up to 15   imported 15, through an imported dependent 10,
                            unknown 7, not imported 0
-  exposure      up to 10   10 when suture.json says internet_facing
+  exposure      up to 10   10 when rollguard.json says internet_facing
 
 When the import scan finds no path at all, the total is halved: the flaw may
 still matter (dynamic imports, plugins), but it should not outrank code that
@@ -89,7 +89,7 @@ def score_finding(f: Finding) -> Finding:
     why.append(f"Reachability ({r['status']}): {r['detail']}, {reach_pts} of 15 points.")
 
     exp = 10 if f.internet_facing else 0
-    why.append("Exposure: suture.json marks this service internet-facing, 10 of 10 points." if exp
+    why.append("Exposure: rollguard.json marks this service internet-facing, 10 of 10 points." if exp
                else "Exposure: not marked internet-facing, 0 of 10 points.")
 
     total = sev_pts + exp_pts + reach_pts + exp

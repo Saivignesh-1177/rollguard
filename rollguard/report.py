@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import __version__, sbom, vex
 
-NO_EXPLOIT = ("SUTURE is defensive remediation tooling. It contains no exploit code and does not attempt "
+NO_EXPLOIT = ("Rollguard is defensive remediation tooling. It contains no exploit code and does not attempt "
               "exploitation; 'reachable' means an import path exists, not that an attack was performed.")
 
 
@@ -43,7 +43,7 @@ def summarize(scan, the_plan=None, applied=None, residual=None) -> dict:
 
 def evidence(scan, the_plan=None, applied=None, residual=None, offline=False) -> dict:
     return {
-        "tool": {"name": "suture", "version": __version__},
+        "tool": {"name": "rollguard", "version": __version__},
         "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "project": scan.config["name"],
         "mode": "offline (recorded cache)" if offline else "online",
@@ -64,8 +64,8 @@ def _md_escape(s: str) -> str:
 
 def markdown(ev: dict) -> str:
     s = ev["summary"]
-    L = [f"# SUTURE remediation report: {ev['project']}", "",
-         f"Generated {ev['generated']} by suture {ev['tool']['version']} ({ev['mode']}).", "",
+    L = [f"# Rollguard remediation report: {ev['project']}", "",
+         f"Generated {ev['generated']} by rollguard {ev['tool']['version']} ({ev['mode']}).", "",
          f"> {ev['statement']}", "", "## Summary", "",
          "| measure | value |", "|---|---|",
          f"| components inventoried | {s['components']} |",
@@ -153,7 +153,7 @@ def markdown(ev: dict) -> str:
         L += ["## Data sources and caveats", ""] + [f"- {n}" for n in notes] + [""]
     L += ["## Method", "",
           "Scores add CVSS severity (40), exploitation evidence from CISA KEV or FIRST EPSS (35), an import-level "
-          "reachability hint (15) and exposure from suture.json (10); no import path halves the total. "
+          "reachability hint (15) and exposure from rollguard.json (10); no import path halves the total. "
           "Every change was made in a separate workspace, verified with the project's own tests, a container "
           "smoke check where a Dockerfile exists, and a behaviour diff where configured. Failed groups were rolled "
           "back automatically. OpenVEX statements are in vex.openvex.json.", ""]

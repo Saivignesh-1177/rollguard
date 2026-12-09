@@ -2,7 +2,7 @@
 
 Workspace modes:
   git   the project is inside a git repo with no uncommitted changes under
-        it: `git worktree add -b suture/remediate-<stamp>`; every verified
+        it: `git worktree add -b rollguard/remediate-<stamp>`; every verified
         group becomes one commit on that branch, a failed group is rolled
         back from file snapshots (no `git reset`).
   copy  anything else: the project is copied to a temp directory and failed
@@ -24,7 +24,7 @@ from . import plan as planmod
 from .sbom import SKIP_DIRS
 from .verify import Verification, Verifier
 
-GIT_ID = ["-c", "user.name=suture", "-c", "user.email=suture@localhost", "-c", "commit.gpgsign=false"]
+GIT_ID = ["-c", "user.name=rollguard", "-c", "user.email=rollguard@localhost", "-c", "commit.gpgsign=false"]
 
 
 def _git(args: list[str], cwd: Path, check: bool = True) -> subprocess.CompletedProcess:
@@ -37,7 +37,7 @@ class Workspace:
         self.root = Path(root).resolve()
         self.mode = "copy"
         self.branch = ""
-        self.base = Path(tempfile.mkdtemp(prefix="suture-ws-"))
+        self.base = Path(tempfile.mkdtemp(prefix="rollguard-ws-"))
         self.note = ""
         top = None
         if prefer_git and shutil.which("git"):
@@ -51,7 +51,7 @@ class Workspace:
                 top = None
         if top is not None:
             stamp = time.strftime("%Y%m%d-%H%M%S")
-            self.branch = f"suture/remediate-{stamp}"
+            self.branch = f"rollguard/remediate-{stamp}"
             self.wt = self.base / "wt"
             _git(["worktree", "add", "-q", "-b", self.branch, str(self.wt), "HEAD"], top)
             self.top = top
@@ -144,7 +144,7 @@ def _try(ws: Workspace, ver: Verifier, g: planmod.Group, baseline_out: str | Non
     gr = GroupResult(group=g.id, title=g.title, risk=g.risk, outcome="kept", changes=[c.__dict__ for c in g.changes],
                      verification=v.to_dict(), files=rels, diff=diff)
     if v.ok:
-        gr.commit = ws.commit(rels, f"suture {g.id}: {g.title}\n\n" + "\n".join(
+        gr.commit = ws.commit(rels, f"rollguard {g.id}: {g.title}\n\n" + "\n".join(
             f"{c.package} {c.current} -> {c.target}; clears {', '.join(c.clears) or 'none'}" for c in g.changes))
         log(f"  {g.id} kept" + (f" ({gr.commit})" if gr.commit else ""))
     else:

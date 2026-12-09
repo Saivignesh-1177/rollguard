@@ -14,7 +14,7 @@ candidates:
     ref: trunk
     path: .
     test: 'echo it''s fine'
-    why: SUTURE crashes in plan.
+    why: Rollguard crashes in plan.
   - repo: acme/gone
     ref: main
     path: .
