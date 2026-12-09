@@ -177,7 +177,7 @@ def marker_applies(marker: str) -> bool:
            "implementation_name": sys.implementation.name, "platform_python_implementation": platform.python_implementation()}
 
     def clause(text: str) -> bool:
-        m = _MARKER_CLAUSE.match(text.strip().strip("()"))
+        m = _MARKER_CLAUSE.match(text.strip())
         if not m:
             return True
         key, op, want = m.groups()
@@ -195,8 +195,8 @@ def marker_applies(marker: str) -> bool:
                 return True
         return {"==": a == b, "!=": a != b, "<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[op]
 
-    if "(" in marker.strip().strip("()"):
-        return True
+    if "(" in marker or ")" in marker:
+        return True     # grouped clauses are not evaluated here
     return any(all(clause(c) for c in re.split(r"\s+and\s+", part)) for part in re.split(r"\s+or\s+", marker))
 
 
