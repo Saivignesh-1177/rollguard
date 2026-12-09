@@ -27,7 +27,7 @@ flowchart LR
         V[verify.py<br/>install, tests,<br/>container smoke, behaviour diff]
     end
     subgraph out[report.py / vex.py]
-        E[report.md, evidence.json,<br/>vex.openvex.json, sbom.cdx.json]
+        E[report.md, evidence.json,<br/>vex.openvex.json, vex.csaf.json,<br/>sbom.cdx.json]
     end
     N[(net.py Fetcher<br/>content-addressed cache)]
     M --> S

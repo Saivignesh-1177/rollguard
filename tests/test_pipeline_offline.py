@@ -83,6 +83,83 @@ class FlaskDemo(unittest.TestCase):
         aff = [s for s in doc["statements"] if s["status"] == "affected"]
         self.assertTrue(all("action_statement" in s for s in aff))
 
+    def test_csaf_vex_matches_openvex(self):
+        f = Fetcher(FIX, offline=True)
+        p = plan.build_plan(self.res, f)
+        self.assertTrue(p.groups)
+        openvex = vex.build("flask-demo", self.res.findings)
+        doc = vex.to_csaf(openvex, "flask-demo")
+        d = doc["document"]
+        self.assertEqual((d["category"], d["csaf_version"]), ("csaf_vex", "2.0"))
+        self.assertEqual(d["tracking"]["version"], d["tracking"]["revision_history"][-1]["number"])
+        purl = {x["product_id"]: x["product_identification_helper"]["purl"]
+                for x in doc["product_tree"]["full_product_names"]}
+        bucket = {"not_affected": "known_not_affected", "fixed": "fixed", "affected": "known_affected"}
+        want = sorted((s["vulnerability"]["name"], bucket[s["status"]], s["products"][0]["subcomponents"][0]["@id"])
+                      for s in openvex["statements"])
+        got = []
+        for v in doc["vulnerabilities"]:
+            name = v.get("cve") or v["ids"][0]["text"]
+            self.assertTrue(v["notes"])
+            for b, ids in v["product_status"].items():
+                got += [(name, b, purl[i]) for i in ids]
+            nap = set(v["product_status"].get("known_not_affected", []))
+            # every not-affected product carries the flag and the impact statement with its caveat
+            self.assertEqual({i for fl in v.get("flags", []) for i in fl["product_ids"]
+                              if fl["label"] == "vulnerable_code_not_in_execute_path"}, nap)
+            for t in v.get("threats", []):
+                self.assertEqual(t["category"], "impact")
+                self.assertIn("This is an import-level check, not a call graph", t["details"])
+            self.assertEqual({i for t in v.get("threats", []) for i in t["product_ids"]}, nap)
+            ka = set(v["product_status"].get("known_affected", []))
+            self.assertEqual({i for r in v.get("remediations", []) for i in r["product_ids"]}, ka)
+        self.assertEqual(sorted(got), want)
+        self.assertIn("known_not_affected", {b for _, b, _ in got})
+        self.assertIn("known_affected", {b for _, b, _ in got})
+
+    def test_csaf_vex_marks_fixed_and_keeps_unverified_note(self):
+        openvex = {"@id": "urn:uuid:00000000-0000-0000-0000-000000000001", "author": "Rollguard automated remediation",
+                   "timestamp": "2026-12-09T00:00:00Z", "statements": [
+                       {"vulnerability": {"name": "CVE-2023-30861", "aliases": ["GHSA-m2qf-hxjv-5gpq", "PYSEC-2023-62"]},
+                        "products": [{"@id": "pkg:generic/x", "subcomponents": [{"@id": "pkg:pypi/flask@2.3.2"}]}],
+                        "status": "fixed", "status_notes": "Applied, unverified: no tests.", "timestamp": "t"},
+                       {"vulnerability": {"name": "GHSA-xxxx-yyyy-zzzz", "aliases": []},
+                        "products": [{"@id": "pkg:generic/x", "subcomponents": [{"@id": "pkg:npm/qs@6.5.2"}]}],
+                        "status": "affected", "action_statement": "Upgrade qs.", "timestamp": "t"}]}
+        doc = vex.to_csaf(openvex, "x")
+        v1, v2 = doc["vulnerabilities"]
+        self.assertEqual(v1["cve"], "CVE-2023-30861")
+        self.assertEqual([i["system_name"] for i in v1["ids"]], ["GitHub Security Advisory", "PyPI Advisory Database"])
+        self.assertEqual(v1["product_status"], {"fixed": ["ROLLGUARD-0002"]})
+        self.assertIn("Applied, unverified: no tests.", [n["text"] for n in v1["notes"]])
+        self.assertNotIn("cve", v2)
+        self.assertEqual(v2["ids"], [{"system_name": "GitHub Security Advisory", "text": "GHSA-xxxx-yyyy-zzzz"}])
+        self.assertEqual(v2["remediations"][0]["details"], "Upgrade qs.")
+        self.assertEqual([p["name"] for p in doc["product_tree"]["full_product_names"]], ["qs 6.5.2", "flask 2.3.2"])
+
+    def test_csaf_vex_is_not_written_for_a_clean_project(self):
+        openvex = {"@id": "urn:uuid:00000000-0000-0000-0000-000000000002", "author": "a",
+                   "timestamp": "2026-12-09T00:00:00Z", "statements": []}
+        self.assertIsNone(vex.to_csaf(openvex, "clean"))
+
+    def test_csaf_vex_same_package_in_two_manifests_repeats_nothing_and_never_contradicts(self):
+        def st(status, **kw):
+            d = {"vulnerability": {"name": "CVE-2024-5555", "aliases": []}, "status": status, "timestamp": "t",
+                 "products": [{"@id": "pkg:generic/x", "subcomponents": [{"@id": "pkg:pypi/werkzeug@2.2.3"}]}]}
+            d.update(kw)
+            return d
+        na = dict(justification="vulnerable_code_not_in_execute_path", impact_statement="import scan")
+        base = {"@id": "urn:uuid:00000000-0000-0000-0000-000000000003", "author": "a",
+                "timestamp": "2026-12-09T00:00:00Z"}
+        v, = vex.to_csaf(dict(base, statements=[st("not_affected", **na), st("not_affected", **na)]), "x")[
+            "vulnerabilities"]
+        self.assertEqual((len(v["flags"]), len(v["threats"])), (1, 1))     # requirements.txt and uv.lock, one entry
+        v, = vex.to_csaf(dict(base, statements=[st("not_affected", **na), st("affected", action_statement="Up.")]),
+                         "x")["vulnerabilities"]
+        self.assertEqual(v["product_status"], {"known_affected": ["ROLLGUARD-0001"]})
+        self.assertNotIn("flags", v)
+        self.assertNotIn("threats", v)
+
     def test_plan_does_not_touch_files(self):
         before = (EX / "flask-app" / "requirements.txt").read_text()
         plan.build_plan(self.res, self.f)
@@ -276,7 +353,7 @@ class Cli(unittest.TestCase):
             self.assertEqual(json.loads(out.read_text())["summary"]["components"], 5)
             self.assertEqual(main(["scan", str(EX / "flask-app"), *args, "--fail-on", "P2"]), 1)
             self.assertEqual(main(["report", str(EX / "express-app"), *args, "--out-dir", tmp]), 0)
-            for name in ("report.md", "evidence.json", "vex.openvex.json", "sbom.cdx.json"):
+            for name in ("report.md", "evidence.json", "vex.openvex.json", "vex.csaf.json", "sbom.cdx.json"):
                 self.assertTrue((Path(tmp) / name).exists(), name)
             md = (Path(tmp) / "report.md").read_text(encoding="utf-8")
             self.assertIn(report.NO_EXPLOIT, md)
