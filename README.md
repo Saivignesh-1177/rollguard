@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 164 tests` ... `OK` | 8 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 175 tests` ... `OK` | 8 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -389,6 +389,34 @@ environment cannot be created the step fails and nothing runs. Use
 can still resolve to the host interpreter. The test command may run for
 `"test_timeout"` seconds (default 1800, or `--test-timeout` on apply).
 
+### When a group fails: split and retry
+
+A low risk group holds every patch and minor bump of one manifest, so one
+package that pip refuses used to take the whole group down with it (in the
+field trial, 73 advisories were rolled back over a single conflicting pin).
+Now a failed group of several packages is rolled back, then split:
+
+1. Its packages are retried in halves, first half first, each on top of what
+   already passed. A half that fails is halved again.
+2. A package that fails alone is the culprit. Only it stays rolled back, and
+   the report names it next to the end of the failing step's output.
+3. Everything that passed is kept, one commit per retry in git mode.
+
+Every retry is a full apply, verify, keep or roll back step, so the workspace
+never holds a state the tests did not accept. The order depends only on the
+plan, so two runs retry the same sets in the same order. A coupled group
+(packages that only install together) is one unit and is never split; so are
+several pins of one package.
+
+The work is bounded per failed group by `"retry"` in rollguard.json:
+`{"split": true, "max_attempts": 8, "max_seconds": 1800}`. Members not
+reached before the budget ran out stay rolled back and the report says they
+were not retried; they are not blamed. `--no-split` on apply restores the old
+whole group rollback, `--split-attempts N` sets the attempt budget. In the
+report the failed group is marked `FAILED, SPLIT AND RETRIED` and is counted
+as split, not as rolled back; its retries are listed as `G2.1`, `G2.2` and so
+on with their own outcome.
+
 ### Configuration: rollguard.json
 
 ```json
@@ -530,13 +558,13 @@ published yet.
 python -m unittest -v
 ```
 
-164 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+175 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses
 (`tests/fixtures/cache`, refreshed with `scripts/record_fixtures.py`);
 an offline-zip scan; and apply on a synthetic project covering rollback,
-fallback, `--write`, behaviour diff, red baseline and git worktree branches;
+fallback, split and retry of a failed group, `--write`, behaviour diff, red baseline and git worktree branches;
 the GitHub Action entry point and `quickstart`; and the field trial
 runner and report renderer, against fixture results.
 CI runs them on Python 3.10 and 3.12 with actions pinned by SHA.
