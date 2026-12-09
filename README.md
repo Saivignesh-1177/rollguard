@@ -16,7 +16,99 @@ failing test output for the rolled-back group, is
 > **Defensive only.** SUTURE contains no exploit code and never attempts
 > exploitation. "Reachable" in its output means a static import path exists.
 
-## Quickstart (no network, no install)
+## Try it in five minutes
+
+One line to install (Python 3.10+, no runtime dependencies):
+
+```bash
+pipx install git+https://github.com/Saivignesh-1177/suture
+# or run it without installing: uvx --from git+https://github.com/Saivignesh-1177/suture suture --help
+# or in any venv:                pip install git+https://github.com/Saivignesh-1177/suture
+```
+
+Then, from your project's root:
+
+```bash
+suture quickstart
+```
+
+`quickstart` is read-only: it reads your manifests, matches them against
+OSV, prints the findings and the grouped upgrade plan as diffs, and changes
+nothing. Package names go to OSV and PyPI or npm, advisory ids to FIRST EPSS,
+and the CISA KEV list is downloaded; nothing else leaves the machine. Add
+`--offline --cache DIR` to make no network calls at all.
+
+This is a real run on the bundled Flask demo from a wheel installed into a
+fresh venv (offline, from the recorded advisory data in
+`tests/fixtures/cache`; the path in the first line is shortened and the second
+diff is cut):
+
+```text
+$ cd examples/flask-app && suture quickstart --offline --cache ../../tests/fixtures/cache
+suture 0.2.0 quickstart: read-only scan and plan of .../suture/examples/flask-app
+Nothing is installed, executed or changed. Offline: only the local cache is read.
+
+manifests read:
+  requirements.txt: 5 entries, 5 pinned
+
+findings (top 10 of 33, highest score first):
+  P2  57  CVE-2023-30861         flask 2.2.2  [imported]
+  P2  56  CVE-2024-56201         jinja2 3.1.2  [indirect]
+  P2  56  CVE-2024-34069         werkzeug 2.2.2  [indirect]
+  P2  55  CVE-2023-32681         requests 2.25.1  [imported]
+  ...
+5 components, 33 findings, 0.13s
+
+G1 [low] patch/minor bumps in requirements.txt
+   jinja2 3.1.2 -> 3.1.6 (patch); clears 5, leaves 0
+   requests 2.25.1 -> 2.33.0 (minor); clears 4, leaves 0
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,7 +1,7 @@
+ # Pinned on purpose: these are old releases with published advisories.
+ flask==2.2.2
+ werkzeug==2.2.2
+-jinja2==3.1.2
+-requests==2.25.1
++jinja2==3.1.6
++requests==2.33.0
+ # left over from an auth experiment, nothing imports it any more
+ pyjwt==1.7.1
+
+G2 [risky] major upgrade flask 2.2.2 -> 3.1.3 + werkzeug 2.2.2 -> 3.1.9 (coupled: flask 3.1.3 requires werkzeug>=3.1.0)
+   flask 2.2.2 -> 3.1.3 (major); clears 2, leaves 0
+   werkzeug 2.2.2 -> 3.1.9 (major); clears 10, leaves 0
+   fallback if it fails: flask 2.2.2 -> 2.2.5 (patch); clears 1, leaves 1
+   fallback if it fails: werkzeug 2.2.2 -> 2.3.8 (minor); clears 3, leaves 7
+   ...
+
+deferred: pyjwt 1.7.1: fix needs a major upgrade to 2.15.0 and the import scan found no path to the package; deferred by policy (see VEX not_affected)
+
+next steps:
+  suture scan . --explain    every finding with the reasoning behind its score
+  suture report .            report.md, evidence.json, OpenVEX and SBOM; still changes nothing
+  suture apply .             apply each group in a separate workspace, run your tests, roll back
+                              failures; your tree is untouched unless you add --write
+apply installs dependencies and runs the project's tests, so use it on code you trust.
+```
+
+The next step, from the same install, runs the whole loop on the demo:
+`suture apply examples/flask-app --offline --cache tests/fixtures/cache --no-syft --no-docker --no-git --out-dir out`.
+On my laptop it ended with:
+
+```text
+  G1 kept
+  G2 rolled back: tests failed: exit 1: python -m unittest discover -s tests; reinstalling previous state
+  trying fallback G2b
+  G2b fallback flask 2.2.2 -> 2.2.5 + werkzeug 2.2.2 -> 2.3.8: applied, verifying
+  G2b kept
+rescanning the remediated workspace
+found 33, groups kept 2, rolled back 1, fixed 13, remaining 20, scan 0.05s, apply 35.73s
+```
+
+SUTURE is not on PyPI yet. Use the git URL above.
+
+## Quickstart from a clone (no network, no install)
 
 Stdlib only, Python 3.10+. These replay recorded OSV, EPSS, KEV and registry
 responses from `tests/fixtures/cache`, so they work offline from a fresh clone:
@@ -241,19 +333,95 @@ Useful flags: `--fail-on P1` (exit 1 for CI gates), `--no-git` (copy mode),
 `test_command`, SUTURE runs `python -m unittest discover` for Python and
 `npm test` for Node.
 
+## Use it in CI
+
+SUTURE is also a composite GitHub Action (`action.yml` in this repository).
+It needs Python 3.10+ on the runner and installs nothing.
+
+```yaml
+permissions:
+  contents: read
+jobs:
+  suture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: Saivignesh-1177/suture@v0.2.0   # pin to the full commit SHA of the release you reviewed
+        id: suture
+        with:
+          mode: plan          # scan | plan | apply
+          paths: .            # one per line or comma separated
+          fail-on: P1         # fail the job on an open P1; empty never fails
+```
+
+| input | default | meaning |
+|---|---|---|
+| `mode` | `scan` | `scan` findings only; `plan` findings and the grouped plan; `apply` applies each group in a git worktree, runs your installer and tests, rolls back failures. `scan` and `plan` run no project code. |
+| `paths` | `.` | project directories |
+| `fail-on` | empty | `P1` to `P4`; after apply it looks at what the rescan still finds |
+| `report-dir` | `$RUNNER_TEMP/suture-report` | report.md, evidence.json, OpenVEX, SBOM, summary.md |
+| `offline`, `cache` | `false`, empty | replay recorded advisory data, no network |
+| `no-docker` | `false` | skip the container smoke check in apply |
+| `open-pull-request` | `false` | apply only: push the verified branch to this same repository and open one pull request |
+| `pull-request-base`, `token` | branch run on, `github.token` | used only when `open-pull-request` is `true` |
+
+Outputs: `findings`, `findings-remaining`, `findings-fixed`,
+`highest-priority`, `groups-planned`, `groups-kept`, `groups-rolled-back`,
+`report-dir`, `pull-request-urls`. The step also writes a job summary with
+the findings and groups.
+
+Permissions:
+
+- `scan` and `plan` need only `contents: read`.
+- `apply` without a pull request needs only `contents: read`. It runs your
+  installer and tests, like your own CI does.
+- `apply` with `open-pull-request: true` needs `contents: write` and
+  `pull-requests: write` on that job, and the repository setting that lets
+  Actions create pull requests. It pushes only to the repository the workflow
+  runs in. It refuses to open a pull request on `pull_request` events, and
+  refuses `apply` entirely on `pull_request_target`, `workflow_run` and
+  `issue_comment`, where a workflow can hold a write token while looking at
+  code from a fork.
+
+Inputs reach the action's code through environment variables only, never
+by interpolation into a shell line. Copyable workflows are in
+[examples/workflows/](examples/workflows/): `suture-scan.yml` (plan on pull
+requests, read-only) and `suture-apply-pr.yml` (weekly apply that opens one
+pull request in your repository). This repository tests the action against
+the bundled demos in [.github/workflows/action-test.yml](.github/workflows/action-test.yml).
+
+## Field trials
+
+[trials/](trials/) holds 20 public Python projects picked by stated criteria
+(permissive license, active in the last six months, tests that run on a stock
+runner, pinned manifests SUTURE reads) and a manual workflow,
+[.github/workflows/trials.yml](.github/workflows/trials.yml), that runs scan,
+plan, apply and verify on each inside a GitHub-hosted runner with a read-only
+token and no secrets. It never pushes to, comments on or opens anything on
+those projects. `trials/report.py` turns the result artifacts into
+`trials/RESULTS.md`, including SUTURE's own failures. No trial results are
+published yet.
+
 ## Tests
 
 ```bash
 python -m unittest -v
 ```
 
-61 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+100 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses
 (`tests/fixtures/cache`, refreshed with `scripts/record_fixtures.py`);
 an offline-zip scan; and apply on a synthetic project covering rollback,
-fallback, `--write`, behaviour diff, red baseline and git worktree branches.
+fallback, `--write`, behaviour diff, red baseline and git worktree branches;
+the GitHub Action entry point and `quickstart`; and the field trial
+runner and report renderer, against fixture results.
 CI runs them on Python 3.10 and 3.12 with actions pinned by SHA.
 
 ## Limits I know about

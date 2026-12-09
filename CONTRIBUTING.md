@@ -9,7 +9,7 @@ to keep it that way: no runtime dependencies, every network call through
 ```bash
 git clone https://github.com/Saivignesh-1177/suture && cd suture
 python -m venv .venv && . .venv/bin/activate   # Windows: .venv\Scripts\activate
-python -m unittest -v                          # 56 tests, no network
+python -m unittest -v                          # 100 tests, no network
 ```
 
 Python 3.10 or newer. Nothing to install for the tests. `apply` on the demo
