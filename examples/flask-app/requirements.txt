@@ -1,5 +1,5 @@
 # Pinned on purpose: these are old releases with published advisories.
-flask==2.2.2
+flask==3.1.3
 werkzeug==2.2.2
 jinja2==3.1.2
 requests==2.25.1
