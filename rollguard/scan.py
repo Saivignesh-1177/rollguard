@@ -69,6 +69,10 @@ def run_scan(root: Path, cfg: dict, fetcher: Fetcher, osv_db: str | None = None,
                              + "); they are counted in no number of this scan")
         except OfflineMiss:
             notes.append("left out of the scan: advisories in those directories were not counted (offline, not in the cache)")
+        except (ValueError, KeyError, TypeError, OSError) as e:
+            # fixtures and vendored trees hold manifests no parser has to accept; they must not stop the scan
+            notes.append(f"left out of the scan: advisories in those directories were not counted "
+                         f"(a manifest there could not be read: {type(e).__name__}: {e})")
     for c in comps:
         if not c.matches_registry_advisories:
             notes.append(f"{c.name} in {c.source} ({c.source_kind} source) was not checked against PyPI advisories")
