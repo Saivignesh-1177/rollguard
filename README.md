@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 126 tests` ... `OK` | 25 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 128 tests` ... `OK` | 25 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -461,7 +461,7 @@ published yet.
 python -m unittest -v
 ```
 
-126 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+128 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses
