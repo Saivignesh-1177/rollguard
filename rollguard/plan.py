@@ -54,7 +54,8 @@ class Change:
                                    # arg: edit the default of the Dockerfile ARG a FROM line takes its tag from
     also: list[dict] = field(default_factory=list)   # other {"source", "line"} pinning the same version
     arg: str = ""                  # mode "arg": the new "NAME=value"; `spec` holds the old one
-    lane: str = ""                 # "dev-major": a major upgrade of a package nothing imports, planned on request
+    lane: str = ""                 # "dev-major": a major upgrade of a package nothing imports, planned on request;
+                                   # "transitive-major": an npm override across a major line, planned on request
 
 
 @dataclass
@@ -62,7 +63,8 @@ class Group:
     id: str
     title: str
     risk: str                      # low | risky
-    kind: str                      # deps | base-image | dev-major (opt-in lane, see DEV_MAJOR)
+    kind: str                      # deps | base-image | dev-major | transitive-major (opt-in lanes, see DEV_MAJOR
+                                   # and TRANSITIVE_MAJOR)
     changes: list[Change]
     fallback: "Group | None" = None
     diff: str = ""
@@ -91,6 +93,16 @@ DEV_MAJOR = ("dev-major lane: the import scan found no path from the application
              "import. It is still a major upgrade: it is planned only on request (policy.dev_major or --dev-major), "
              "in its own risky group, and it is kept only if the project's install and tests pass with it; a "
              "failure rolls it back like any other group")
+
+
+TRANSITIVE_MAJOR = ("transitive-major lane: a package the project does not declare itself, whose only version clear of "
+                    "its advisories is a major jump from an installed copy. An npm override forces that version on "
+                    "every package that pulls it in, outside the range they declare, so a parent written for the old "
+                    "major can break. It is planned only on request (policy.transitive_major or --transitive-major), "
+                    "in its own risky group per package.json. npm regenerates the lock with scripts disabled and has "
+                    "to accept the override; the root project's tests, or the sub-project's configured test command, "
+                    "then decide. A failure rolls the group back, and without a command that exercises the lock it "
+                    "is reported as applied, unverified")
 
 
 # ------------------------------------------------------------------ version selection
@@ -450,10 +462,9 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
                                             f"yourself after raising the constraint that holds the package, if one does"})
             continue
         if not c.direct and not lock:
-            how = "re-checked after direct bumps, pinned with npm overrides if it survives them" if eco == "npm" \
-                else "not declared in a file Rollguard edits, so upgrade the package that pulls it in"
-            plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
-                                  "reason": f"transitive dependency ({origin}); {how}"})
+            why = transitive_npm_reason(scan, fetcher, source, name, origin) if eco == "npm" else \
+                f"transitive dependency ({origin}); not declared in a file Rollguard edits, so upgrade the package that pulls it in"
+            plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source, "reason": why})
             continue
         recs = scan.advisories.get(f"{eco}|{name}", [])
         published = registry.pypi_versions(fetcher, name) if eco == "PyPI" else \
@@ -898,20 +909,89 @@ def unverified_note(g: Group) -> str:
     return ""
 
 
+def override_outlook(scan: ScanResult, fetcher: Fetcher, source: str | None, name: str) -> dict:
+    """What an npm override can do for the transitive package `name` of one lock file.
+
+    An override names one version for every installed copy, so it cannot go below the highest copy.
+    "inline": the best version that is no major jump for any copy (it may still leave advisories:
+    "inline_left"). "cross": the lowest version at or above the highest copy that no advisory
+    covers, when reaching it is a major jump for some copy; None when no published version is clean.
+    """
+    mine = (lambda x: x.source == source) if source else (lambda x: True)
+    installed = sorted({c.version for c in scan.components
+                        if c.ecosystem == "npm" and c.name == name and c.version and mine(c)},
+                       key=versions.sort_key("npm"))
+    out = {"installed": installed, "inline": None, "inline_left": [], "cross": None, "before": [], "recs": [],
+           "published": None}
+    if not installed:
+        return out
+    recs = scan.advisories.get(f"npm|{name}", [])
+    published = registry.npm_versions(fetcher, name)
+    hi = installed[-1]
+    pick = choose_target("npm", name, hi, recs, published, [])
+    inline = pick["full"] if pick["full"] and versions.bump_kind("npm", hi, pick["full"]) != "major" else pick["fallback"]
+    if inline and any(versions.bump_kind("npm", v, inline) == "major" for v in installed):
+        inline = None
+    clean = hi if not _affecting(recs, "npm", name, hi) else pick["full"]
+    before: set = set()
+    for v in installed:
+        before |= set(_affecting(recs, "npm", name, v))
+    left = _affecting(recs, "npm", name, inline) if inline else []
+    cross = clean if clean and clean != inline and (not inline or left) else None
+    return out | {"inline": inline, "inline_left": left, "cross": cross, "before": sorted(before), "recs": recs,
+                  "published": published}
+
+
+def transitive_npm_reason(scan: ScanResult, fetcher: Fetcher, source: str, name: str, origin: str) -> str:
+    """Plan time deferral reason for a vulnerable transitive npm package: what the overrides pass will do with it."""
+    look = override_outlook(scan, fetcher, source, name)
+    copies = ", ".join(look["installed"])
+    base = f"transitive dependency ({origin})"
+    if look["cross"]:
+        lane = ("tried after the direct bumps in the opt-in transitive-major lane, as an npm override in its own "
+                "risky group") if scan.config["policy"].get("transitive_major") else \
+            ("npm overrides stay inside the major line, so it is left as it is; policy.transitive_major or "
+             "--transitive-major tries it as an npm override in its own risky group")
+        part = f" (the best version inside the major line, {look['inline']}, clears only some)" if look["inline"] else ""
+        return (f"{base}; the lowest version clear of these advisories is {look['cross']}, a major jump from an "
+                f"installed copy ({copies}){part}; {lane}")
+    if look["inline"] and not look["inline_left"]:
+        return f"{base}; re-checked after direct bumps, pinned with npm overrides if it survives them"
+    if look["inline"]:
+        return (f"{base}; re-checked after direct bumps, pinned with npm overrides if it survives them; that clears "
+                f"only some: no fixed version is published for {', '.join(look['inline_left'])}")
+    return (f"no fixed version: no published version of {name} at or above the installed {copies} is clear of these "
+            f"advisories, so there is nothing to override it to ({base})")
+
+
 def build_override_groups(scan: ScanResult, fetcher: Fetcher, first: int) -> list[Group]:
-    """One override group per package-lock.json that still has vulnerable transitive packages.
+    """Override groups per package-lock.json that still has vulnerable transitive packages.
 
     Each npm project in the tree (the root, a frontend below a Python project) has its own
     package.json and lock, so its overrides are planned, applied, verified and rolled back on their
-    own. Groups are numbered from `first` in the order of the lock file paths.
+    own. Groups are numbered from `first` in the order of the lock file paths. With
+    policy.transitive_major a second group per lock follows the first: the packages whose fix is a
+    major jump (see TRANSITIVE_MAJOR), so their failure does not undo the overrides inside the major line.
     """
     locks = sorted({f.source for f in scan.findings if f.ecosystem == "npm" and not f.direct})
     out: list[Group] = []
     for lock in locks:
-        g = build_override_group(scan, fetcher, f"G{first + len(out)}", source=lock)
-        if g:
-            out.append(g)
+        for build in (build_override_group, build_transitive_major_group):
+            g = build(scan, fetcher, f"G{first + len(out)}", source=lock)
+            if g:
+                out.append(g)
     return out
+
+
+def _transitive(scan: ScanResult, source: str | None) -> dict[str, list]:
+    """Findings on npm packages of one lock that the project does not declare itself, by package."""
+    mine = (lambda x: x.source == source) if source else (lambda x: True)
+    direct = {c.name for c in scan.components if c.ecosystem == "npm" and c.direct and mine(c)}
+    by_pkg: dict[str, list] = {}
+    for f in scan.findings:
+        if f.ecosystem == "npm" and not f.direct and f.package not in direct and mine(f):
+            by_pkg.setdefault(f.package, []).append(f)
+    return by_pkg
 
 
 def build_override_group(scan: ScanResult, fetcher: Fetcher, gid: str, source: str | None = None) -> Group | None:
@@ -922,39 +1002,59 @@ def build_override_group(scan: ScanResult, fetcher: Fetcher, gid: str, source: s
     parent's declared range, so the group is marked risky and verified like
     any other. With `source`, only the packages of that lock file are looked at.
     """
-    mine = (lambda x: x.source == source) if source else (lambda x: True)
-    direct = {c.name for c in scan.components if c.ecosystem == "npm" and c.direct and mine(c)}
-    by_pkg: dict[str, list] = {}
-    for f in scan.findings:
-        if f.ecosystem == "npm" and not f.direct and f.package not in direct and mine(f):
-            by_pkg.setdefault(f.package, []).append(f)
+    by_pkg = _transitive(scan, source)
     changes = []
     for name, fs in sorted(by_pkg.items()):
-        installed = sorted({c.version for c in scan.components
-                            if c.ecosystem == "npm" and c.name == name and c.version and mine(c)},
-                           key=versions.sort_key("npm"))
-        if not installed:
+        look = override_outlook(scan, fetcher, source, name)
+        installed, target, recs = look["installed"], look["inline"], look["recs"]
+        if not target:
             continue
-        recs = scan.advisories.get(f"npm|{name}", [])
-        pick = choose_target("npm", name, installed[-1], recs, registry.npm_versions(fetcher, name), [])
-        target = pick["full"] if pick["full"] and versions.bump_kind("npm", installed[-1], pick["full"]) != "major"             else pick["fallback"]
-        if not target or any(versions.bump_kind("npm", v, target) == "major" for v in installed):
-            continue
-        before = set()
-        for v in installed:
-            before |= set(_affecting(recs, "npm", name, v))
-        left = _affecting(recs, "npm", name, target)
+        left = look["inline_left"]
         src = fs[0].source
         changes.append(Change(ecosystem="npm", package=name, source=src, line=0, current=",".join(installed),
                               target=target, bump=max((versions.bump_kind("npm", v, target) for v in installed),
                                                       key=["patch", "minor", "major"].index),
-                              clears=sorted(before - set(left)), remaining=left, mode="override",
+                              clears=sorted(set(look["before"]) - set(left)), remaining=left, mode="override",
+                              partial=partial_fix("npm", name, installed[-1], target, recs, look["published"], [], [])
+                              if left else {},
                               reason="transitive package still vulnerable after direct upgrades; npm override to the lowest clean version in the same major line"))
     if not changes:
         return None
     where = f" in {(Path(source).parent / 'package.json').as_posix()}" if source and Path(source).parent != Path(".") else ""
     g = Group(id=gid, title=f"npm overrides for transitive packages{where}: " + ", ".join(f"{c.package}@{c.target}" for c in changes),
               risk="risky", kind="deps", changes=changes, score=max(f.score for fs in by_pkg.values() for f in fs))
+    g.verified_by = verified_by(g, scan.config, Path(scan.root))
+    return g
+
+
+def build_transitive_major_group(scan: ScanResult, fetcher: Fetcher, gid: str, source: str | None = None) -> Group | None:
+    """The opt-in transitive-major lane for one lock: overrides that are a major jump for an installed copy.
+
+    Planned only with policy.transitive_major, for the packages the overrides inside the major line
+    cannot clear and for which a clean version is published. Every package is its own unit when a
+    failed group is split, so one parent that breaks does not cost the others.
+    """
+    if not scan.config["policy"].get("transitive_major"):
+        return None
+    by_pkg = _transitive(scan, source)
+    changes = []
+    for name, fs in sorted(by_pkg.items()):
+        look = override_outlook(scan, fetcher, source, name)
+        target, installed = look["cross"], look["installed"]
+        if not target:
+            continue
+        changes.append(Change(ecosystem="npm", package=name, source=fs[0].source, line=0, current=",".join(installed),
+                              target=target, bump="major", clears=look["before"], remaining=[], mode="override",
+                              lane="transitive-major",
+                              reason=f"no version inside the major line of every installed copy clears its advisories; "
+                                     f"npm override to {target}, the lowest version at or above the highest copy that "
+                                     f"no advisory covers, tried in the opt-in transitive-major lane"))
+    if not changes:
+        return None
+    where = f" in {(Path(source).parent / 'package.json').as_posix()}" if source and Path(source).parent != Path(".") else ""
+    g = Group(id=gid, title=f"transitive-major npm overrides{where}: " + ", ".join(f"{c.package}@{c.target}" for c in changes),
+              risk="risky", kind="transitive-major", changes=changes,
+              score=max(f.score for n, fs in by_pkg.items() if n in {c.package for c in changes} for f in fs))
     g.verified_by = verified_by(g, scan.config, Path(scan.root))
     return g
 
@@ -1023,6 +1123,8 @@ def plan_text(plan: Plan) -> str:
             out.append(f"   verification: {unverified_note(g)}")
         if g.kind == "dev-major":
             out.append(f"   {DEV_MAJOR}")
+        if g.kind == "transitive-major":
+            out.append(f"   {TRANSITIVE_MAJOR}")
         out.append(g.diff.rstrip() or "   (no textual diff)")
         out.append("")
     for d in plan.deferred:

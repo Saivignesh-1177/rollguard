@@ -53,7 +53,8 @@ class Categorize(unittest.TestCase):
     def test_every_advisory_lands_in_exactly_one_category(self):
         cat, culprits = run_trial.categorize(evidence())
         self.assertEqual({k: cat[k] for k, _ in report.CATEGORIES}, {
-            "fixed": 3, "rolled_back": 1, "deferred_policy": 1, "blocked": 1, "unsupported": 1, "no_fixed_version": 1,
+            "fixed": 3, "rolled_back": 1, "deferred_policy": 1, "blocked": 1, "transitive": 0, "unsupported": 1,
+            "no_fixed_version": 1,
             "partial": 1, "other": 1})
         self.assertEqual(sum(cat[k] for k, _ in report.CATEGORIES), cat["advisories"])
         self.assertEqual(cat["fixed_unverified"], 1)          # lock-lib: fixed by a group nothing exercised
@@ -91,6 +92,63 @@ class Categorize(unittest.TestCase):
         self.assertEqual(sum(cat[k] for k, _ in report.CATEGORIES), cat["advisories"])
 
 
+class TransitiveNpm(unittest.TestCase):
+    """Third trial: 110 npm advisories were filed under "unsupported ecosystem" because the deferral
+    reason of every transitive package matched there. They were never a lock that could not be
+    regenerated: their clean version is a major jump, or nothing published is clean."""
+    LOCK = "frontend/package-lock.json"
+
+    def ev(self):
+        found = [finding("yamlish", "3.14.1", "T-1", self.LOCK), finding("yamlish", "4.1.0", "T-2", self.LOCK),
+                 finding("driver", "0.7.4", "T-3", self.LOCK), finding("router", "6.28.0", "T-4", self.LOCK),
+                 finding("router", "6.28.0", "T-5", self.LOCK), finding("pydeep", "1.0", "T-6")]
+        groups = [{"group": "G2", "outcome": "unverified", "changes": [
+            dict(change("router", "6.28.0", "6.30.4", ["T-5"]), partial={"next_version": "", "bump": "", "why_not": "x"})]}]
+        deferred = [
+            {"package": "yamlish", "version": v, "reason": "transitive dependency (pulled in by lint); the lowest version "
+             "clear of these advisories is 4.1.1, a major jump from an installed copy (3.14.1, 4.1.0); npm overrides stay "
+             "inside the major line, so it is left as it is; policy.transitive_major or --transitive-major tries it as an "
+             "npm override in its own risky group"} for v in ("3.14.1", "4.1.0")] + [
+            {"package": "driver", "version": "0.7.4", "reason": "no fixed version: no published version of driver at or "
+             "above the installed 0.7.4 is clear of these advisories, so there is nothing to override it to (transitive "
+             "dependency (pulled in by sockjs))"},
+            {"package": "pydeep", "version": "1.0", "reason": "transitive dependency (pulled in by flask); not declared in "
+                                                              "a file Rollguard edits, so upgrade the package that pulls it in"}]
+        still = [f for f in found if f["id"] != "T-4"]
+        still = [dict(f, version="6.30.4") if f["id"] == "T-5" else f for f in still]
+        return {"summary": {"findings": 6, "findings_fixed": 1, "new_findings_introduced": 0}, "findings": found,
+                "residual_findings": still, "plan": {"deferred": deferred}, "apply": {"groups": groups}, "scan_scope": {}}
+
+    def test_transitive_packages_are_not_an_unsupported_ecosystem(self):
+        cat, _ = run_trial.categorize(self.ev())
+        self.assertEqual({k: cat[k] for k, _ in report.CATEGORIES if cat[k]},
+                         {"fixed": 1, "transitive": 3, "no_fixed_version": 2})    # yamlish twice and pydeep; driver, router
+        self.assertEqual(cat["unsupported"], 0)
+        self.assertEqual(sum(cat[k] for k, _ in report.CATEGORIES), cat["advisories"])
+
+    def test_a_kept_override_that_leaves_an_advisory_with_a_fix_elsewhere_is_still_partial(self):
+        ev = self.ev()
+        ev["apply"]["groups"][0]["changes"][0]["partial"] = {"next_version": "7.1.0", "bump": "major", "why_not": "x"}
+        cat, _ = run_trial.categorize(ev)
+        self.assertEqual((cat["partial"], cat["no_fixed_version"]), (1, 1))
+
+    def test_the_lane_is_a_candidate_opt_in(self):
+        with tempfile.TemporaryDirectory() as td:
+            y = Path(td) / "c.yml"
+            y.write_text("candidates:\n  - repo: acme/web\n    dev_major: true\n    transitive_major: true\n", encoding="utf-8")
+            c = report.load_candidates(y)[0]
+            p = Path(td) / "rollguard.json"
+            run_trial.write_config(c, p)
+            self.assertEqual(json.loads(p.read_text(encoding="utf-8"))["policy"], {"dev_major": True, "transitive_major": True})
+            self.assertEqual(report.matrix([c])[0]["transitive_major"], "true")
+            y.write_text("candidates:\n  - repo: acme/web\n    transitive_major: maybe\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                report.load_candidates(y)
+        cands = {c["repo"]: c for c in report.load_candidates(ROOT / "trials" / "candidates.yml")}
+        self.assertEqual(cands["pennersr/django-allauth"]["transitive_major"], "true")
+        self.assertEqual([r for r, c in cands.items() if c["transitive_major"] == "true"], ["pennersr/django-allauth"])
+
+
 def result(repo, ev):
     cat, culprits = run_trial.categorize(ev)
     return {"repo": repo, "commit": "abc", "scan": {"findings": cat["advisories"]}, "categories": cat, "culprits": culprits,
@@ -123,10 +181,10 @@ class Render(unittest.TestCase):
         md = report.render(self.results, self.cands)
         self.assertIn("## Fix rate by category", md)
         self.assertIn("| project | advisories | fixed | rolled back | deferred by policy | blocked by other pins | "
-                      "unsupported ecosystem | no fixed version | partial fix | other | fixed but unverified | "
+                      "transitive dependency | unsupported ecosystem | no fixed version | partial fix | other | fixed but unverified | "
                       "in excluded folders |", md)
-        self.assertIn("| acme/web | 10 | 3 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 243 |", md)
-        self.assertIn("| **total** | 10 | 3 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 243 |", md)
+        self.assertIn("| acme/web | 10 | 3 | 1 | 1 | 1 | 0 | 1 | 1 | 1 | 1 | 1 | 243 |", md)
+        self.assertIn("| **total** | 10 | 3 | 1 | 1 | 1 | 0 | 1 | 1 | 1 | 1 | 1 | 243 |", md)
         self.assertIn("Fix rate: 3 of 10 advisories fixed (30.0%), 2 of them verified by tests.", md)
         self.assertIn("- acme/web G1.2: bad-lib: tests failed: exit 1; failed on its own", md)
 
@@ -175,6 +233,7 @@ class OptIns(unittest.TestCase):
     def test_defaults_are_off(self):
         c = self.load()
         self.assertEqual((c["include"], c["dev_major"], c["tools"], c["retries"]), ("", "false", "", ""))
+        self.assertEqual(c["transitive_major"], "false")
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "rollguard.json"
             run_trial.write_config(c, p)
