@@ -46,7 +46,7 @@ DEFAULTS: dict = {
                                   # their own risky "transitive-major" group per package.json
         "allow_major": True,
         "co_upgrade": True,       # move the pins a fix depends on, or is blocked by, in the same group
-        "co_upgrade_max": 4,      # most pins one such group may move, the fixed package included
+        "co_upgrade_max": 6,      # most pins one such group may move, the fixed package included
         "scan_images": True,
         "allow_image_line_change": False,   # plan a base image move to a newer release line (3.12 -> 3.15) as risky
     },
