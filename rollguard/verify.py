@@ -196,6 +196,39 @@ class Verifier:
                     return last
         return last
 
+    def resolve(self, changes) -> StepResult | None:
+        """Ask pip's own resolver whether the pins of a coupled group fit together, before installing.
+
+        A dry run inside the project's virtual environment, one per requirements file the group
+        edits: nothing is installed. Only a refusal by the resolver fails the step. Any other
+        failure of the dry run (an old pip without --dry-run, a build that needs system packages)
+        proves nothing about the pins, so the step passes as inconclusive and install and the
+        tests decide, as they do for every group.
+        """
+        files = sorted({site["source"] for ch in changes or [] if ch.ecosystem == "PyPI"
+                        for site in [{"source": ch.source}, *ch.also]
+                        if Path(site["source"]).name.startswith("requirements") and site["source"].endswith(".txt")})
+        if self.kind != "python" or not files:
+            return None
+        bad = self.ensure_venv()
+        if bad is not None:
+            return bad
+        total, last = 0.0, None
+        for f in files:
+            last = _run("resolve", [self.python, "-m", "pip", "install", "--dry-run", "-q", "--disable-pip-version-check",
+                                    "--no-input", "-r", f], self.project, 900)
+            total += last.seconds
+            if not last.ok:
+                refused = [ln.strip() for ln in last.output.splitlines()
+                           if "conflicting dependencies" in ln or "ResolutionImpossible" in ln]
+                if refused:
+                    last.detail = f"pip's resolver refuses the pins in {f}: {refused[0][:300]}"
+                    break
+                last.ok = True
+                last.detail = f"inconclusive for {f} ({last.detail}); left to install and tests"
+        last.seconds = round(total, 2)
+        return last
+
     @property
     def python(self) -> str:
         sub = "Scripts/python.exe" if os.name == "nt" else "bin/python"
@@ -387,8 +420,16 @@ class Verifier:
             subprocess.run(["docker", "rmi", "-f", tag], capture_output=True, timeout=120)
 
     # ------------------------------------------------------------- all together
-    def run(self, baseline_behaviour: str | None = None, with_smoke: bool = True, changes=None) -> Verification:
+    def run(self, baseline_behaviour: str | None = None, with_smoke: bool = True, changes=None,
+            resolve: bool = False) -> Verification:
         v = Verification(ok=True)
+        if resolve:
+            fit = self.resolve(changes)
+            if fit is not None:
+                v.steps.append(fit)
+                if not fit.ok:
+                    v.ok = False
+                    return v
         lock = self.relock(changes or [])
         if lock is not None:
             v.steps.append(lock)

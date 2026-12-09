@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 175 tests` ... `OK` | 8 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 191 tests` ... `OK` | 8 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -441,6 +441,49 @@ on with their own outcome.
 `test_command`, Rollguard runs `python -m unittest discover` for Python and
 `npm test` for Node.
 
+### Co-upgrades: when another pin blocks the fix
+
+Two things stop a single pin from moving. Another pinned package requires
+the old version (virtualenv 20 requires `filelock<4`, so filelock cannot
+reach its fixed release alone), or the fixed release requires more than
+another pin gives (aiohttp 3.14 requires `yarl>=1.17` while yarl is pinned at
+1.9). In the field trial the first case left 43 advisories deferred and the
+second made pip refuse a whole group.
+
+The planner now works out the smallest set of pins that has to move together
+(`rollguard/coupgrade.py`), from the same `requires_dist` metadata the
+installer's resolver reads, without installing or running anything:
+
+- a pinned dependent whose requirement the fixed version breaks moves to its
+  lowest newer release that accepts the fix;
+- a pinned requirement of the fixed version that is too old moves to the
+  lowest release that satisfies it;
+- every added move is checked the same way until nothing is violated.
+
+The set becomes one coupled group, `co-upgrade A x -> y + B p -> q (coupled:
+B p requires A<y)`. It is low risk when every jump is a patch or minor and
+risky when any is a major, and it is installed, tested and rolled back as one
+unit. In apply, a coupled group first goes through pip's own resolver as a
+dry run inside the project's virtual environment (`pip install --dry-run -r
+<file>`, nothing installed); a refusal rolls the group back with pip's
+message, any other dry run failure is recorded as inconclusive and install
+and the tests decide.
+
+When there is no solution the fix is deferred with the exact constraint:
+`co-upgrade not possible: B 1.0 requires A<2 and no newer B release accepts
+A 2.1`. A set is limited to 4 pins (`policy.co_upgrade_max`);
+`"policy": {"co_upgrade": false}` switches the pass off. A set that needs a
+major upgrade of a package nothing imports is deferred by policy like any
+other unreachable major. A requirement the current pin already breaks comes
+from a package installed somewhere else (another requirements file) and no
+longer blocks a fix.
+
+Limits: pins in requirements files and `pyproject.toml` only. Entries of a
+`uv.lock` are left to `uv lock`, which resolves the whole lock itself, and
+npm transitive packages to `overrides`. Environment markers in
+`requires_dist` are ignored, so a requirement that only applies to another
+Python version or platform can still add a companion that was not needed.
+
 ### Compiled requirements, lock files and what gets installed
 
 A compiled `requirements.txt` (pip-compile, `uv pip compile`) and a `uv.lock`
@@ -558,7 +601,7 @@ published yet.
 python -m unittest -v
 ```
 
-175 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+191 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses

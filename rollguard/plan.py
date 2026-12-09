@@ -28,7 +28,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import dockerimg, osv, registry, versions
+from . import coupgrade, dockerimg, osv, registry, versions
 from .net import Fetcher
 from .sbom import normalize_pypi
 from .scan import ScanResult
@@ -368,6 +368,15 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             for dep, spec in registry.pypi_requires_specs(fetcher, c.name, c.version).items():
                 py_specs.setdefault(dep, []).append((f"{c.name} {c.version}", spec))
 
+    # exact pins a co-upgrade may edit: declared by hand in a file, not entries of a generated lock
+    pins: dict[str, list] = {}
+    for c in registry_components:
+        if c.ecosystem == "PyPI" and c.version and c.direct and c.line and c.kind == "package" \
+                and Path(c.source).name not in ("uv.lock", "poetry.lock"):
+            pins.setdefault(normalize_pypi(c.name), []).append(c)
+    blocked: list[dict] = []      # fixes no single pin move reaches; tried as co-upgrades after the loop
+    leads: dict[int, dict] = {}   # id(planned Change) -> what the co-upgrade pass needs to know about it
+
     low: dict[str, list[Change]] = {}
     risky: list[tuple[Change, Change | None, int]] = []
     images: list[tuple[Change, int]] = []
@@ -405,6 +414,10 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         notes_c = []
         if eco == "PyPI":
             for who, spec in py_specs.get(normalize_pypi(name), []):
+                if spec and not versions.pep440_satisfies(ver, spec):
+                    # the current pin already breaks it, so that dependent is not installed next to this
+                    # pin (another requirements file); it cannot be what holds the upgrade back
+                    continue
                 specs.append(spec)
                 notes_c.append(f"{who} requires {name}{spec or ' (any)'}")
         for decl in c.source_specs:
@@ -412,12 +425,19 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             specs.append(decl["spec"])
             notes_c.append(f"{decl['source']}:{decl['line']} declares {name}{decl['spec']}, and {source} is generated from it")
         pick = choose_target(eco, name, ver, recs, published, specs)
-        if not pick["full"] and not pick["fallback"]:
-            plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
-                                  "reason": "no released version clears these advisories within the constraints"
-                                            + (f" ({'; '.join(notes_c)})" if notes_c else "")})
-            continue
         reachable = any(f.reach["status"] != "not-imported" for f in fs)
+        if not pick["full"] and not pick["fallback"]:
+            why = "no released version clears these advisories within the constraints" \
+                  + (f" ({'; '.join(notes_c)})" if notes_c else "")
+            entry = {"package": name, "version": ver, "findings": ids, "source": source, "reason": why}
+            own = [cfg.get("constraints", {}).get(name, "")] + [d["spec"] for d in c.source_specs]
+            free = choose_target(eco, name, ver, recs, published, own) if eco == "PyPI" and not lock else {}
+            if (free.get("full") or free.get("fallback")) and cfg["policy"].get("co_upgrade", True):
+                blocked.append({"entry": entry, "comp": c, "recs": recs, "before": free["before"], "top": top,
+                                "target": free["full"] or free["fallback"], "reachable": reachable})
+            else:
+                plan.deferred.append(entry)
+            continue
 
         def mk(target, why):
             left = _affecting(recs, eco, name, target)
@@ -454,6 +474,8 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
                 risky.append((ch, fb, top))
             else:
                 low.setdefault(source, []).append(ch)
+            if eco == "PyPI" and not lock:
+                leads[id(ch)] = {"change": ch, "top": top, "reachable": reachable}
         else:
             ch = mk(pick["fallback"], "no version clears every advisory; this one clears the most without a major upgrade")
             low.setdefault(source, []).append(ch) if ch.bump != "major" else risky.append((ch, None, top))
@@ -524,6 +546,9 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             plan.deferred.append({"package": c.name, "version": c.version, "findings": [f.id for f in os_findings],
                                   "source": c.source, "reason": "no newer tag found in the same family"})
 
+    coupled = co_upgrade(plan, scan, fetcher, pins, blocked, leads, low, risky) \
+        if cfg["policy"].get("co_upgrade", True) else []
+
     # A pin in pyproject.toml is the input of the uv.lock next to it. Editing one without
     # regenerating the other leaves them disagreeing, so the lock is regenerated in the same group,
     # and a change that cannot do that (no uv) is not planned at all.
@@ -534,7 +559,8 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
                 return lk
         return ""
 
-    planned = [ch for chs in low.values() for ch in chs] + [x for ch, fb, _ in risky for x in (ch, fb) if x]
+    planned = [ch for chs in low.values() for ch in chs] + [x for ch, fb, _ in risky for x in (ch, fb) if x] \
+        + [x for cg in coupled for x in cg["changes"] + cg["fallback"]]
     twins: dict[tuple, list[Change]] = {}
     for ch in planned:
         if ch.mode == "lock":
@@ -560,6 +586,7 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         low = {src: [ch for ch in chs if id(ch) not in drop] for src, chs in low.items()}
         low = {src: chs for src, chs in low.items() if chs}
         risky = [(ch, fb if fb and id(fb) not in drop else None, top) for ch, fb, top in risky if id(ch) not in drop]
+        coupled = [cg for cg in coupled if not any(id(ch) in drop for ch in cg["changes"])]   # all of a set or none
 
     # assemble groups
     n = 0
@@ -568,6 +595,18 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         manifest = ", ".join(sorted(set(render(root, chs)) | {lk for ch in chs for lk in ch.relock})) or source
         g = Group(id=f"G{n}", title=f"patch/minor bumps in {manifest}", risk="low", kind="deps", changes=chs,
                   score=max((f.score for f in scan.findings if f.source == source and f.package in {c.package for c in chs}), default=0))
+        plan.groups.append(g)
+    for cg in coupled:
+        n += 1
+        chs = cg["changes"]
+        major = any(ch.bump == "major" for ch in chs)
+        g = Group(id=f"G{n}", title="co-upgrade " + " + ".join(f"{c.package} {c.current} -> {c.target}" for c in chs)
+                  + f" (coupled: {cg['why']})", risk="risky" if major else "low", kind="deps", changes=chs,
+                  score=cg["top"], coupled=True)
+        if cg["fallback"]:
+            g.fallback = Group(id=f"G{n}b", title="fallback " + " + ".join(
+                f"{c.package} {c.current} -> {c.target}" for c in cg["fallback"]), risk="low", kind="deps",
+                changes=cg["fallback"], score=cg["top"])
         plan.groups.append(g)
     for ch, top in images:
         n += 1
@@ -594,6 +633,143 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             g.fallback.diff = unified_diff(root, render(root, g.fallback.changes))
             g.fallback.verified_by = verified_by(g.fallback, cfg, root)
     return plan
+
+
+def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, blocked: list, leads: dict,
+               low: dict, risky: list) -> list[dict]:
+    """Plan fixes that need other pins to move with them as coupled sets (see coupgrade.py).
+
+    Looks at every fix another pin's constraint blocked, and at every planned PyPI change whose target
+    requires more than another pin gives. A set is one group in apply: installed, tested and rolled
+    back together, low risk when every jump is a patch or minor and risky when any is a major. A
+    planned change that becomes part of a set is taken out of its own group. Without a solution
+    the fix is deferred with the constraint that blocks it.
+    """
+    cfg = scan.config
+    policy = cfg["policy"]
+    root = Path(scan.root)
+    pin_versions = {n: {c.version for c in cs} for n, cs in pins.items()}
+    extra = {normalize_pypi(k): [v] for k, v in (cfg.get("constraints") or {}).items() if v}
+    max_set = int(policy.get("co_upgrade_max", coupgrade.MAX_SET))
+    out: list[dict] = []
+    claimed: dict[str, int] = {}
+
+    def planned_for(comp):
+        for src, chs in low.items():
+            for ch in chs:
+                if (ch.source, ch.package, ch.current) == (comp.source, comp.name, comp.version):
+                    return ch
+        for ch, _, _ in risky:
+            if (ch.source, ch.package, ch.current) == (comp.source, comp.name, comp.version):
+                return ch
+        return None
+
+    def take_out(ch) -> "Change | None":
+        """Remove a planned change from its own group; returns its fallback when it had one."""
+        for src in list(low):
+            low[src] = [x for x in low[src] if x is not ch]
+            if not low[src]:
+                del low[src]
+        leads.pop(id(ch), None)
+        fb = next((f for c, f, _ in risky if c is ch), None)
+        risky[:] = [r for r in risky if r[0] is not ch]
+        return fb
+
+    def companion(comp, target: str, why: str) -> Change:
+        recs = scan.advisories.get(f"PyPI|{comp.name}", [])
+        before = _affecting(recs, "PyPI", comp.name, comp.version)
+        left = _affecting(recs, "PyPI", comp.name, target)
+        return Change(ecosystem="PyPI", package=comp.name, source=comp.source, line=comp.line, current=comp.version,
+                      target=target, bump=versions.bump_kind("PyPI", comp.version, target),
+                      clears=sorted(set(before) - set(left)), remaining=left, spec=comp.spec,
+                      also=list(comp.also_declared),
+                      reason=f"moves with the fix it is coupled to: {why}")
+
+    items = [{"kind": "blocked", **b} for b in blocked] + \
+            [{"kind": "planned", **x} for x in sorted(leads.values(), key=lambda x: (x["change"].source, x["change"].package))]
+    items.sort(key=lambda x: -x["top"])
+    for it in items:
+        if it["kind"] == "planned":
+            lead = it["change"]
+            if not any(lead is ch for chs in low.values() for ch in chs) and not any(lead is r[0] for r in risky):
+                continue   # already moved into an earlier set as a companion
+            name, target = lead.package, lead.target
+        else:
+            comp = it["comp"]
+            name, target = comp.name, it["target"]
+        me = normalize_pypi(name)
+
+        def defer(why: str) -> None:
+            if it["kind"] == "blocked":
+                it["entry"]["reason"] += f"; co-upgrade not possible: {why}"
+                plan.deferred.append(it["entry"])
+
+        moves, blocker = coupgrade.solve(fetcher, pin_versions, name, target, max_set, extra)
+        if moves is None:
+            defer(blocker)
+            continue
+        others = {n: m for n, m in moves.items() if n != me}
+        if not others:
+            defer("no other pin has to move, yet no version fits the constraints")
+            continue
+        # a companion that already has its own, higher planned target keeps that target when the set still holds
+        for n, m in list(others.items()):
+            own = [planned_for(c) for c in pins[n] if c.version in m.current]
+            higher = [ch.target for ch in own if ch and versions.compare("PyPI", ch.target, m.target) > 0]
+            if higher:
+                best = max(higher, key=versions.sort_key("PyPI"))
+                again, _ = coupgrade.solve(fetcher, {**pin_versions, n: {best}}, name, target, max_set, extra)
+                if again is not None and n not in again:
+                    m.target = best
+                    for k, v in again.items():
+                        if k != me and k not in others:
+                            others[k] = v
+        if it["kind"] == "planned" and any(lead is r[0] for r in risky) and all(
+                (own := planned_for(c)) is not None and any(own is r[0] for r in risky)
+                and versions.compare("PyPI", own.target, m.target) >= 0
+                for m in others.values() for c in pins[m.name] if c.version in m.current):
+            continue   # majors that are each planned already: couple_risky joins them and keeps both fallbacks
+        taken = sorted(n for n in [me, *others] if n in claimed)
+        if taken:
+            defer(f"{', '.join(taken)} already moves in another coupled group")
+            continue
+        if it["kind"] == "blocked":
+            if edit_miss(root, companion(comp, target, "")):
+                defer("the pin could not be edited in place")
+                continue
+            left = _affecting(it["recs"], "PyPI", name, target)
+            lead = Change(ecosystem="PyPI", package=name, source=comp.source, line=comp.line, current=comp.version,
+                          target=target, bump=versions.bump_kind("PyPI", comp.version, target),
+                          clears=sorted(set(it["before"]) - set(left)), remaining=left, spec=comp.spec,
+                          also=list(comp.also_declared),
+                          reason="lowest version clean of every known advisory for this package; other pins "
+                                 "forbid it alone, so they move in the same step")
+        chs = [lead] + [companion(c, m.target, m.why) for n, m in sorted(others.items())
+                        for c in sorted(pins[n], key=lambda c: (c.source, c.line)) if c.version in m.current]
+        why = "; ".join(dict.fromkeys(m.why for m in others.values() if m.why))
+        if any(edit_miss(root, ch) for ch in chs[1:]):
+            defer(f"a pin that has to move with it could not be edited in place ({why})")
+            continue
+        if any(ch.bump == "major" for ch in chs):
+            stop = "policy.allow_major is false" if not policy.get("allow_major", True) else \
+                "the import scan found no path to the package; deferred by policy (see VEX not_affected)" \
+                if not it["reachable"] and policy.get("defer_unreachable_major", True) and not policy.get("dev_major") \
+                else ""
+            if stop:
+                defer("it needs a major upgrade (" + ", ".join(f"{c.package} {c.current} -> {c.target}" for c in chs
+                                                               if c.bump == "major") + f" because {why}) and {stop}")
+                continue
+        fallback = [take_out(lead)] if it["kind"] == "planned" else []
+        for ch in chs[1:]:
+            mine = next((c for c in pins[normalize_pypi(ch.package)] if (c.source, c.version) == (ch.source, ch.current)), None)
+            old = planned_for(mine) if mine else None
+            if old is not None:
+                fallback.append(take_out(old))
+        fallback = [fb for fb in fallback if fb is not None]
+        for n in [me, *others]:
+            claimed[n] = len(out)
+        out.append({"changes": chs, "fallback": fallback, "why": why, "top": it["top"]})
+    return out
 
 
 def verified_by(g: Group, cfg: dict, root: Path) -> str:
