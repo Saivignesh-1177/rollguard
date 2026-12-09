@@ -79,6 +79,18 @@ class Categorize(unittest.TestCase):
         self.assertEqual(sum(cat[k] for k, _ in report.CATEGORIES), 11)
 
 
+    def test_an_advisory_that_follows_the_package_to_its_new_version_is_not_fixed(self):
+        ev = evidence()                              # half 3.20.1 -> 3.20.3 was kept; the rescan reports A-9 on 3.20.3
+        ev["residual_findings"] = [dict(f, version="3.20.3") if f["id"] == "A-9" else f for f in ev["residual_findings"]]
+        cat, _ = run_trial.categorize(ev)
+        self.assertEqual((cat["fixed"], cat["partial"]), (3, 1))
+        self.assertEqual(cat["fixed"], ev["summary"]["findings_fixed"])
+        ev["apply"]["groups"][-1]["changes"][0]["remaining"] = []      # even when the plan did not foresee it
+        cat, _ = run_trial.categorize(ev)
+        self.assertEqual((cat["fixed"], cat["partial"]), (3, 1))
+        self.assertEqual(sum(cat[k] for k, _ in report.CATEGORIES), cat["advisories"])
+
+
 def result(repo, ev):
     cat, culprits = run_trial.categorize(ev)
     return {"repo": repo, "commit": "abc", "scan": {"findings": cat["advisories"]}, "categories": cat, "culprits": culprits,

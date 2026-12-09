@@ -130,7 +130,9 @@ DEFERRAL_CATEGORY = (       # first match wins; the text is what plan.py writes 
 def categorize(ev: dict) -> tuple[dict, list[dict]]:
     """Put every advisory of one apply run into one category: ({category: count}, culprits).
 
-    Works from apply's evidence.json. "fixed" is the rescan's count. Each advisory still open is
+    Works from apply's evidence.json. "fixed" is the rescan's count: an advisory is still open when
+    the rescan finds it on the same package in the same manifest, at the old version or at the
+    version an upgrade moved the package to (the pairing rule of prioritize.reconcile). Each one is
     placed by the first rule that applies: its package's upgrade was rolled back; a kept upgrade
     left this advisory on the new version (partial); the plan deferred the package (policy, blocked
     by other pins, unsupported ecosystem); no fixed version is published; otherwise "other".
@@ -162,23 +164,36 @@ def categorize(ev: dict) -> tuple[dict, list[dict]]:
         deferred.setdefault((d["package"].lower(), d["version"]), d.get("reason", ""))
 
     def same(a: dict, b: dict) -> bool:
-        return (a["package"], a["version"], a["source"]) == (b["package"], b["version"], b["source"]) and \
+        return (a["package"].lower(), a["source"]) == (b["package"].lower(), b["source"]) and \
             bool(set(a.get("ids") or [a["id"]]) & set(b.get("ids") or [b["id"]]))
 
-    for f in found:
+    open_now: dict[int, dict] = {}      # index in found -> the rescan finding it is paired with
+    for i, f in enumerate(found):       # first the copies that did not move, so a moved copy cannot take their place
+        hit = next((r for r in after if same(f, r) and r["version"] == f["version"]), None)
+        if hit is not None:
+            after.remove(hit)
+            open_now[i] = hit
+    for i, f in enumerate(found):       # then the copies an upgrade moved to a version that still has the advisory
+        if i not in open_now:
+            hit = next((r for r in after if same(f, r)), None)
+            if hit is not None:
+                after.remove(hit)
+                open_now[i] = hit
+
+    for i, f in enumerate(found):
         key = (f["package"].lower(), f["version"])
-        hit = next((r for r in after if same(f, r)), None)
+        hit = open_now.get(i)
         if hit is None:
             cat["fixed"] += 1
             if "unverified" in state.get(key, set()) and "kept" not in state.get(key, set()):
                 cat["fixed_unverified"] += 1
             continue
-        after.remove(hit)
         outcomes = state.get(key, set())
         reason = deferred.get(key, "")
         if "rolled-back" in outcomes and not outcomes & {"kept", "unverified"}:
             cat["rolled_back"] += 1
-        elif set(f.get("ids") or [f["id"]]) & leaves.get(key, set()):
+        elif set(f.get("ids") or [f["id"]]) & leaves.get(key, set()) or \
+                (hit["version"] != f["version"] and outcomes & {"kept", "unverified"}):
             cat["partial"] += 1
         elif not f.get("fixed_in") and not outcomes:
             cat["no_fixed_version"] += 1
