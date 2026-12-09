@@ -197,6 +197,59 @@ class Verifier:
                     return last
         return last
 
+    @property
+    def python(self) -> str:
+        sub = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+        return str(self.venv / sub)
+
+    def ensure_venv(self) -> StepResult | None:
+        """Create the project's virtual environment if it is missing. Returns a failed step when it cannot be made.
+
+        Python never runs from the interpreter Rollguard itself runs in: with "install": false the
+        environment is still created, just left empty, so a test command that installs packages
+        writes into the workspace and not into the host.
+        """
+        if Path(self.python).exists():
+            return None
+        r = _run("venv", [sys.executable, "-m", "venv", str(self.venv)], self.project, 300)
+        if r.ok and Path(self.python).exists():
+            return None
+        r.ok = False
+        r.detail = ("could not create the virtual environment .rollguard-venv, and Rollguard does not fall back to "
+                    f"the host interpreter; nothing was run ({r.detail})")
+        return r
+
+    def _uses_python(self) -> bool:
+        cmds = [self.cfg.get("test_command") or [], self.cfg.get("behaviour_command") or []]
+        return self.kind == "python" or any("{python}" in argv for argv in cmds)
+
+    @contextlib.contextmanager
+    def _activated(self):
+        """Run project commands with the virtual environment first on PATH, so a bare `python`, `pip`
+        or `pytest` in a test command resolves inside it and not in the host."""
+        if not Path(self.python).exists():
+            yield
+            return
+        saved = {k: os.environ.get(k) for k in ("PATH", "VIRTUAL_ENV", "PYTHONHOME")}
+        os.environ["VIRTUAL_ENV"] = str(self.venv)
+        os.environ["PATH"] = str(Path(self.python).parent) + os.pathsep + (saved["PATH"] or "")
+        os.environ.pop("PYTHONHOME", None)
+        try:
+            yield
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def _expand(self, argv: list[str]) -> list[str]:
+        if "{python}" in argv and not Path(self.python).exists():
+            bad = self.ensure_venv()
+            if bad is not None:
+                raise IsolationError(bad.detail)
+        return [self.python if a == "{python}" else self.npm if a == "{npm}" else a for a in argv]
+
     # ------------------------------------------------------------- npm sub-projects
     def npm_dir(self, ch) -> str | None:
         """Directory of an npm change that the root install and tests do not cover, or None.
@@ -277,59 +330,6 @@ class Verifier:
                 return steps
             self.sub_tested.add(d)
         return steps
-
-    @property
-    def python(self) -> str:
-        sub = "Scripts/python.exe" if os.name == "nt" else "bin/python"
-        return str(self.venv / sub)
-
-    def ensure_venv(self) -> StepResult | None:
-        """Create the project's virtual environment if it is missing. Returns a failed step when it cannot be made.
-
-        Python never runs from the interpreter Rollguard itself runs in: with "install": false the
-        environment is still created, just left empty, so a test command that installs packages
-        writes into the workspace and not into the host.
-        """
-        if Path(self.python).exists():
-            return None
-        r = _run("venv", [sys.executable, "-m", "venv", str(self.venv)], self.project, 300)
-        if r.ok and Path(self.python).exists():
-            return None
-        r.ok = False
-        r.detail = ("could not create the virtual environment .rollguard-venv, and Rollguard does not fall back to "
-                    f"the host interpreter; nothing was run ({r.detail})")
-        return r
-
-    def _uses_python(self) -> bool:
-        cmds = [self.cfg.get("test_command") or [], self.cfg.get("behaviour_command") or []]
-        return self.kind == "python" or any("{python}" in argv for argv in cmds)
-
-    @contextlib.contextmanager
-    def _activated(self):
-        """Run project commands with the virtual environment first on PATH, so a bare `python`, `pip`
-        or `pytest` in a test command resolves inside it and not in the host."""
-        if not Path(self.python).exists():
-            yield
-            return
-        saved = {k: os.environ.get(k) for k in ("PATH", "VIRTUAL_ENV", "PYTHONHOME")}
-        os.environ["VIRTUAL_ENV"] = str(self.venv)
-        os.environ["PATH"] = str(Path(self.python).parent) + os.pathsep + (saved["PATH"] or "")
-        os.environ.pop("PYTHONHOME", None)
-        try:
-            yield
-        finally:
-            for k, v in saved.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
-
-    def _expand(self, argv: list[str]) -> list[str]:
-        if "{python}" in argv and not Path(self.python).exists():
-            bad = self.ensure_venv()
-            if bad is not None:
-                raise IsolationError(bad.detail)
-        return [self.python if a == "{python}" else self.npm if a == "{npm}" else a for a in argv]
 
     # ------------------------------------------------------------- steps
     def install(self) -> StepResult | None:
