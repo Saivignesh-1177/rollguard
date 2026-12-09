@@ -1,0 +1,91 @@
+name: action
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  plan-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Plan both demos from recorded advisory data
+        id: suture
+        uses: ./
+        with:
+          mode: plan
+          paths: |
+            examples/flask-app
+            examples/express-app
+          offline: true
+          cache: tests/fixtures/cache
+      - name: Outputs match the recorded demos
+        env:
+          FINDINGS: ${{ steps.suture.outputs.findings }}
+          GROUPS: ${{ steps.suture.outputs.groups-planned }}
+          TOP: ${{ steps.suture.outputs.highest-priority }}
+          REPORT_DIR: ${{ steps.suture.outputs.report-dir }}
+        run: |
+          test "$FINDINGS" = "56"
+          test "$GROUPS" = "4"
+          test "$TOP" = "P1"
+          test -f "$REPORT_DIR/summary.md"
+          test -f "$REPORT_DIR/examples-flask-app/report.md"
+      - name: fail-on makes the step fail
+        id: gate
+        continue-on-error: true
+        uses: ./
+        with:
+          mode: scan
+          paths: examples/express-app
+          fail-on: P1
+          offline: true
+          cache: tests/fixtures/cache
+          report-dir: ${{ runner.temp }}/suture-report-gate
+      - name: The gate tripped
+        env:
+          OUTCOME: ${{ steps.gate.outcome }}
+        run: test "$OUTCOME" = "failure"
+
+  apply-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Apply on the Flask demo (advisory data recorded, pip installs are live)
+        id: suture
+        uses: ./
+        with:
+          mode: apply
+          paths: examples/flask-app
+          offline: true
+          cache: tests/fixtures/cache
+          no-docker: true
+      - name: Two groups kept, the Flask 3 major rolled back, no pull request
+        env:
+          KEPT: ${{ steps.suture.outputs.groups-kept }}
+          ROLLED: ${{ steps.suture.outputs.groups-rolled-back }}
+          FIXED: ${{ steps.suture.outputs.findings-fixed }}
+          URLS: ${{ steps.suture.outputs.pull-request-urls }}
+        run: |
+          test "$KEPT" = "2"
+          test "$ROLLED" = "1"
+          test "$FIXED" = "13"
+          test -z "$URLS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: suture-report-flask-demo
+          path: ${{ steps.suture.outputs.report-dir }}
