@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 164 tests` ... `OK` | 8 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 177 tests` ... `OK` | 8 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -524,13 +524,25 @@ those projects. `trials/report.py` turns the result artifacts into
 `trials/RESULTS.md`, including Rollguard's own failures. No trial results are
 published yet.
 
+The report breaks the fix rate down by what happened to each advisory: fixed
+(and how many of those came from groups applied without a test exercising
+them), rolled back with the package that failed, deferred by policy, blocked
+by other pins, unsupported ecosystem, no fixed version, partial fix, and
+separately the advisories in example and vendored folders the scan left out.
+Every advisory found is in exactly one category. `python trials/report.py
+render <artifacts> --previous <an earlier RESULTS.md>` adds a before and
+after table against a saved run. A candidate can opt in to what is off by
+default: `include` (directories outside the default scan scope, for example
+an example app with its own `package-lock.json`), `dev_major: true`, `tools:
+uv` and a larger `retries` budget; `trials/candidates.yml` documents each.
+
 ## Tests
 
 ```bash
 python -m unittest -v
 ```
 
-164 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+177 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses
