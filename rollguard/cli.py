@@ -102,7 +102,9 @@ def cmd_quickstart(a) -> int:
         pinned = sum(1 for c in comps if c.version)
         print(f"  {src}: {len(comps)} entries, {pinned} pinned")
     for d, files in sorted(res.excluded.items()):
-        print(f"  left out: {d}/ ({len(files)} manifest file(s)); --include {d} scans it")
+        n = res.excluded_advisories.get(d)
+        print(f"  left out: {d}/ ({len(files)} manifest file(s)"
+              + (f", {n} advisories not counted below" if n is not None else "") + f"); --include {d} scans it")
     unpinned = sum(1 for c in res.components if c.ecosystem != "docker" and not c.version)
     if unpinned:
         print(f"  {unpinned} entries have no exact version and cannot be matched to advisories")
@@ -161,14 +163,14 @@ def cmd_apply(a) -> int:
     def after(project: Path):
         print("rescanning the remediated workspace")
         residual_box["r"] = run_scan(project, cfg, fetcher, osv_db=a.osv_db, use_syft=False if a.no_syft else None,
-                                     scan_images=False if a.no_images else None)
+                                     scan_images=False if a.no_images else None, count_excluded=False)
 
     def followup(project: Path, n: int):
         if not any(c.ecosystem == "npm" for c in res.components):
             return []
-        mid = run_scan(project, cfg, fetcher, osv_db=a.osv_db, use_syft=False if a.no_syft else None, scan_images=False)
-        g = planmod.build_override_group(mid, fetcher, f"G{n}")
-        return [g] if g else []
+        mid = run_scan(project, cfg, fetcher, osv_db=a.osv_db, use_syft=False if a.no_syft else None, scan_images=False,
+                       count_excluded=False)
+        return planmod.build_override_groups(mid, fetcher, n)
 
     applied = run_apply(root, cfg, p, write=a.write, prefer_git=not a.no_git, keep=a.keep, after=after,
                         use_docker=False if a.no_docker else None, followup=followup)

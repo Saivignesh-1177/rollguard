@@ -146,8 +146,9 @@ def unverified_reason(g: planmod.Group, ver: Verifier, v: Verification) -> str:
     """Why a group that passed every step that ran still was not checked, or "" when it was.
 
     Passing the project's tests says nothing about a file those tests never read. A Dockerfile is
-    exercised only by the container smoke check of that Dockerfile; a package.json only when apply
-    ran npm install and the tests for it, which it does for one at the project root of a Node project.
+    exercised only by the container smoke check of that Dockerfile; a package.json at the root of a
+    Node project by npm install and the tests; a package.json anywhere else (a sub-project) only by
+    the test command configured for it under "subprojects", after npm regenerated its lock.
     """
     ran = {s.name for s in v.steps}
     gaps = []
@@ -160,7 +161,14 @@ def unverified_reason(g: planmod.Group, ver: Verifier, v: Verification) -> str:
                             f"({ver.smoke_off})")
         elif ch.ecosystem == "npm":
             pj = (Path(ch.source).parent / "package.json").as_posix()
-            if ver.kind != "node" or Path(ch.source).parent != Path("."):
+            d = ver.npm_dir(ch)
+            if d is not None and d in ver.sub_tested:
+                continue    # its lock was regenerated and the sub-project's own test command passed
+            if d is not None and "sublock" in ran:
+                gaps.append(f"npm regenerated {(Path(d) / 'package-lock.json').as_posix()} from the edited {pj}, but no "
+                            f'test or build command is configured for that sub-project ("subprojects": {{"{d}": '
+                            f'{{"test_command": [...]}}}} in rollguard.json), so nothing exercised it')
+            elif d is not None:
                 gaps.append(f"{pj} is not installed or tested by apply (it runs npm only for a package.json at the "
                             f"root of a Node project)")
             elif not ran & {"install", "tests"}:
