@@ -477,15 +477,17 @@ class Verifier:
             if not lock.ok:
                 v.ok = False
                 return v
-        for step in (self.install, self.tests):
-            r = step()
-            if r is None:
-                continue
+        # sub-project locks before the root install and tests: npm refusing a lock is found in seconds,
+        # and a failure anywhere still rolls the whole group back
+        for r in self.sublocks(changes):
             v.steps.append(r)
             if not r.ok:
                 v.ok = False
                 return v
-        for r in self.sublocks(changes):
+        for step in (self.install, self.tests):
+            r = step()
+            if r is None:
+                continue
             v.steps.append(r)
             if not r.ok:
                 v.ok = False
