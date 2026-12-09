@@ -20,6 +20,7 @@ class ScanResult:
     notes: list[str] = field(default_factory=list)
     images: dict = field(default_factory=dict)
     seconds: float = 0.0
+    excluded: dict = field(default_factory=dict)   # {directory left out of the scan: [manifest files in it]}
 
 
 def run_scan(root: Path, cfg: dict, fetcher: Fetcher, osv_db: str | None = None,
@@ -27,7 +28,11 @@ def run_scan(root: Path, cfg: dict, fetcher: Fetcher, osv_db: str | None = None,
     t0 = time.perf_counter()
     root = Path(root)
     notes: list[str] = []
-    comps = sbom.inventory(root, use_syft=use_syft)
+    excluded: dict[str, list[str]] = {}
+    comps = sbom.inventory(root, use_syft=use_syft, scope=cfg.get("scan"), excluded=excluded)
+    for d, files in sorted(excluded.items()):
+        notes.append(f"scan scope: {len(files)} manifest file(s) under {d}/ were left out (example, docs, fixture or "
+                     f"vendored directory); pass --include {d} or set scan.include to scan them")
 
     # base images -> OS packages
     images = {}
@@ -113,4 +118,4 @@ def run_scan(root: Path, cfg: dict, fetcher: Fetcher, osv_db: str | None = None,
     findings.sort(key=lambda f: (-f.score, f.package, f.id))
     return ScanResult(root=str(root), config=cfg, components=comps, findings=findings,
                       advisories={f"{k[0]}|{k[1]}": v for k, v in advisories.items()}, notes=notes,
-                      images=images, seconds=round(time.perf_counter() - t0, 2))
+                      images=images, seconds=round(time.perf_counter() - t0, 2), excluded=excluded)

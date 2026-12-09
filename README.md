@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 106 tests` ... `OK` | 6.0 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 122 tests` ... `OK` | 8 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -311,6 +311,37 @@ python -m rollguard scan . --offline --osv-db ~/.osv            # no network at 
 python -m rollguard plan examples/flask-app --offline --cache tests/fixtures/cache   # replay recorded data
 ```
 
+### Scan scope
+
+A scan counts the manifests of the project, not of everything checked in next
+to it. Below the directory you scan, these directory names are left out by
+default, at any depth: `examples`, `example`, `samples`, `sample`, `demo`,
+`demos`, `docs`, `doc`, `fixtures`, `testdata`, `test_data`, `test-data`,
+`vendor`, `vendored`, `_vendor`, `third_party`, `third-party`, `thirdparty`,
+`bower_components`, `jspm_packages`, `site-packages`, `.yarn` and
+`.pnpm-store`. `.git`, `node_modules`, virtualenvs and build output were
+already skipped. `tests/requirements.txt` stays in scope; `tests/fixtures/`
+does not.
+
+Nothing is left out silently. Every scan prints a `scan scope:` note per
+directory, quickstart lists them under the manifests it read, and report.md
+has a "Scan scope" section naming each directory and the manifest files in
+it; `evidence.json` carries the same under `scan_scope`.
+
+- `--include DIR` (repeatable) scans one of those directories anyway, for
+  example `--include examples/react-spa`.
+- `--no-default-excludes` scans everything.
+- In rollguard.json: `"scan": {"include": ["examples/react-spa"], "exclude":
+  ["services/legacy"], "default_excludes": true}`. `exclude` takes directory
+  names or relative paths.
+
+The rule applies below the scan root only, so `rollguard scan
+examples/flask-app` scans that example as before.
+
+When the project's own tests fail before any change, apply stops and
+report.md shows the end of the failing step's output under "Changes", so the
+reason for a red baseline is in the report and not only in the CI log.
+
 Useful flags: `--fail-on P1` (exit 1 for CI gates), `--no-git` (copy mode),
 `--keep` (keep the workspace), `--no-docker`, `--no-images`, `--no-syft`,
 `--json`, `--sbom`.
@@ -320,6 +351,7 @@ Useful flags: `--fail-on P1` (exit 1 for CI gates), `--no-git` (copy mode),
 ```json
 {
   "name": "flask-demo",
+  "scan": {"default_excludes": true, "include": [], "exclude": []},
   "internet_facing": true,
   "test_command": null,
   "behaviour_command": ["{python}", "behaviour.py"],
@@ -415,7 +447,7 @@ published yet.
 python -m unittest -v
 ```
 
-107 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+122 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses

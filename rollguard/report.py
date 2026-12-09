@@ -8,6 +8,8 @@ from pathlib import Path
 
 from . import __version__, sbom, vex
 
+BASELINE_TAIL = 1500   # characters of a failed baseline step's output shown in report.md
+
 NO_EXPLOIT = ("Rollguard is defensive remediation tooling. It contains no exploit code and does not attempt "
               "exploitation; 'reachable' means an import path exists, not that an attack was performed.")
 
@@ -51,6 +53,7 @@ def evidence(scan, the_plan=None, applied=None, residual=None, offline=False) ->
         "summary": summarize(scan, the_plan, applied, residual),
         "notes": scan.notes,
         "images": scan.images,
+        "scan_scope": {"excluded": getattr(scan, "excluded", {}), "settings": scan.config.get("scan", {})},
         "findings": [f.to_dict() for f in scan.findings],
         "plan": the_plan.to_dict() if the_plan else None,
         "apply": asdict(applied) if applied else None,
@@ -105,6 +108,11 @@ def markdown(ev: dict) -> str:
               + (f". {a['note']}" if a.get("note") else "") + ".", ""]
         L += ["Baseline before any change: " + ", ".join(
             f"{st['name']} {'passed' if st['ok'] else 'FAILED'} ({st['seconds']}s)" for st in a["baseline"]["steps"]) + ".", ""]
+        red = next((st for st in a["baseline"]["steps"] if not st["ok"]), None)
+        if red:
+            L += [f"The baseline step `{red['name']}` failed before any change was made ({_md_escape(red['detail'])}). "
+                  "Nothing was applied. The end of its output:", "",
+                  "```text", (red.get("output") or "").strip()[-BASELINE_TAIL:] or "(the step produced no output)", "```", ""]
         plan_groups = {g["id"]: g for g in (ev["plan"] or {}).get("groups", [])}
         for g in list(plan_groups.values()):
             if g.get("fallback"):
@@ -148,6 +156,17 @@ def markdown(ev: dict) -> str:
         for f in ev["residual_findings"]:
             L.append(f"- {f['priority']} {f['id']} {f['package']} {f['version']} (reach: {f['reach']['status']})")
         L.append("")
+    left_out = (ev.get("scan_scope") or {}).get("excluded") or {}
+    L += ["## Scan scope", ""]
+    if left_out:
+        L += ["Manifests in these directories were not scanned. They are counted in no number above. "
+              "Scan one with `--include <directory>` or `scan.include` in rollguard.json, or all of them with "
+              "`--no-default-excludes`.", "", "| directory | manifest files left out |", "|---|---|"]
+        L += [f"| `{_md_escape(d)}/` | {', '.join(f'`{_md_escape(f)}`' for f in files[:8])}"
+              f"{f' and {len(files) - 8} more' if len(files) > 8 else ''} |" for d, files in sorted(left_out.items())]
+    else:
+        L.append("Every manifest found below the project root was scanned; no directory was left out.")
+    L.append("")
     notes = list(ev["notes"]) + list((ev.get("plan") or {}).get("notes", []))
     if notes:
         L += ["## Data sources and caveats", ""] + [f"- {n}" for n in notes] + [""]

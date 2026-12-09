@@ -363,10 +363,49 @@ def parse_dockerfile(path: Path, root: Path) -> list[Component]:
 
 
 # ------------------------------------------------------------------ discovery
-def discover(root: Path) -> list[Path]:
+# Directories below the project root that hold code the project does not ship or run: example and
+# demo apps, documentation, test fixtures, vendored copies and package manager stores. Their
+# manifests are left out of a scan unless the scope says otherwise (see scope_exclusion).
+DEFAULT_EXCLUDES = frozenset({
+    "examples", "example", "samples", "sample", "demo", "demos", "docs", "doc",
+    "fixtures", "testdata", "test_data", "test-data",
+    "vendor", "vendored", "_vendor", "third_party", "third-party", "thirdparty",
+    "bower_components", "jspm_packages", "site-packages", ".yarn", ".pnpm-store"})
+
+
+def _under(rel: str, prefix: str) -> bool:
+    return rel == prefix or rel.startswith(prefix + "/")
+
+
+def scope_exclusion(parts: tuple[str, ...], scope: dict | None) -> str:
+    """The directory (relative, posix) that puts a file with these path parts out of scope, or "".
+
+    scope is the "scan" object of rollguard.json: {"default_excludes": true, "include": [], "exclude": []}.
+    `exclude` adds directory names or relative paths. `include` brings back a relative directory
+    that a default or an `exclude` entry would leave out, with everything below it. Only directories
+    below the scan root count, so scanning examples/flask-app itself is never out of scope.
+    """
+    scope = scope or {}
+    extra = [str(e).strip("/").replace("\\", "/") for e in scope.get("exclude") or []]
+    keep = [str(e).strip("/").replace("\\", "/") for e in scope.get("include") or []]
+    names = DEFAULT_EXCLUDES if scope.get("default_excludes", True) else frozenset()
+    dirs = parts[:-1]
+    for i, part in enumerate(dirs):
+        here = "/".join(dirs[:i + 1])
+        if part.lower() in names or part in extra or here in extra:
+            full = "/".join(dirs)
+            if any(_under(full, k) for k in keep):
+                continue
+            return here
+    return ""
+
+
+def discover(root: Path, scope: dict | None = None, excluded: dict | None = None) -> list[Path]:
+    """Manifest files below root. Files a scope leaves out are recorded in `excluded`: {directory: [files]}."""
     found = []
     for p in sorted(root.rglob("*")):
-        if any(part in SKIP_DIRS for part in p.relative_to(root).parts):
+        parts = p.relative_to(root).parts
+        if any(part in SKIP_DIRS for part in parts):
             continue
         if not p.is_file():
             continue
@@ -374,14 +413,21 @@ def discover(root: Path) -> list[Path]:
         if (n.startswith("requirements") and n.endswith(".txt")) or n in (
                 "poetry.lock", "uv.lock", "pyproject.toml", "package-lock.json", "package.json", "go.mod") \
                 or n == "Dockerfile" or n.endswith(".Dockerfile"):
+            out = scope_exclusion(parts, scope)
+            if out:
+                if excluded is not None:
+                    excluded.setdefault(out, []).append("/".join(parts))
+                continue
             found.append(p)
     return found
 
 
-def inventory(root: Path, use_syft: bool | None = None) -> list[Component]:
+def inventory(root: Path, use_syft: bool | None = None, scope: dict | None = None,
+              excluded: dict | None = None) -> list[Component]:
     root = Path(root)
     comps: list[Component] = []
-    files = discover(root)
+    excluded = excluded if excluded is not None else {}
+    files = discover(root, scope, excluded)
     locks = {p.parent for p in files if p.name == "package-lock.json"}
     py_locks = {p.parent for p in files if p.name in ("poetry.lock", "uv.lock")}
     for p in files:
@@ -404,7 +450,7 @@ def inventory(root: Path, use_syft: bool | None = None) -> list[Component]:
         else:
             comps += parse_dockerfile(p, root)
     if use_syft is not False and shutil.which("syft"):
-        comps = merge(comps, syft_inventory(root))
+        comps = merge(comps, syft_inventory(root, sorted(excluded)))
     # de-duplicate (requirements.txt -r includes can repeat a line)
     uniq: dict[str, Component] = {}
     for c in comps:
@@ -457,9 +503,10 @@ def from_cyclonedx(doc: dict, source: str = "syft") -> list[Component]:
     return out
 
 
-def syft_inventory(root: Path) -> list[Component]:
+def syft_inventory(root: Path, exclude_dirs: list[str] | None = None) -> list[Component]:
     try:
-        r = subprocess.run(["syft", "scan", f"dir:{root}", "-o", "cyclonedx-json", "-q"],
+        skip = [a for d in exclude_dirs or [] for a in ("--exclude", f"./{d}/**")]
+        r = subprocess.run(["syft", "scan", f"dir:{root}", "-o", "cyclonedx-json", "-q", *skip],
                            capture_output=True, text=True, timeout=600, check=True)
         return from_cyclonedx(json.loads(r.stdout))
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
