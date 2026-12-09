@@ -7,6 +7,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from suture import config, plan, report, vex
 from suture.cli import main
@@ -202,6 +203,55 @@ class PyprojectDemo(unittest.TestCase):
         self.assertNotIn("flask", [c.package for g in p.groups for c in g.changes])
         d = next(d for d in p.deferred if d["package"] == "flask")
         self.assertEqual(d["reason"], "the pin could not be edited in place (flask==2.2.2 not found on line 5); not planned")
+
+
+class UvLockScan(unittest.TestCase):
+    def test_non_registry_components_stay_in_inventory_without_advisories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "uv.lock").write_text(
+                '[[package]]\nname = "requests"\nversion = "2.22.0"\n'
+                'source = { git = "https://example.org/requests" }\n'
+                '[[package]]\nname = "flask"\nversion = "2.2.2"\n'
+                'source = { editable = "packages/flask" }\n'
+                '[[package]]\nname = "local-lib"\nversion = "1.0.0"\n'
+                'source = { path = "packages/local_lib-1.0.0-py3-none-any.whl" }\n'
+                '[[package]]\nname = "remote-lib"\nversion = "1.0.0"\n'
+                'source = { url = "https://example.org/remote_lib-1.0.0-py3-none-any.whl" }\n'
+                '[[package]]\nname = "workspace-member"\nversion = "1.0.0"\n'
+                'source = { virtual = "packages/workspace-member" }\n'
+                '[[package]]\nname = "flask"\nversion = "2.2.2"\n'
+                'source = { registry = "https://pypi.org/simple" }\n',
+                encoding="utf-8",
+            )
+            advisory = {
+                "id": "TEST-flask",
+                "affected": [{
+                    "package": {"ecosystem": "PyPI", "name": "flask"},
+                    "versions": ["2.2.2"],
+                }],
+            }
+            with patch("suture.osv.OSVSource.advisories", return_value={("PyPI", "flask"): [advisory]}) as lookup:
+                result = run_scan(root, config.load(root), Fetcher(FIX, offline=True), use_syft=False)
+            lookup.assert_called_once_with([("PyPI", "flask")])
+            self.assertCountEqual(
+                [(c.name, c.source_kind) for c in result.components],
+                [
+                    ("requests", "git"), ("flask", "editable"), ("local-lib", "path"),
+                    ("remote-lib", "url"), ("workspace-member", "virtual"), ("flask", "registry"),
+                ],
+            )
+            self.assertEqual([(f.package, f.id) for f in result.findings], [("flask", "TEST-flask")])
+            self.assertCountEqual(
+                [note for note in result.notes if "not checked against PyPI advisories" in note],
+                [
+                    "requests in uv.lock (git source) was not checked against PyPI advisories",
+                    "flask in uv.lock (editable source) was not checked against PyPI advisories",
+                    "local-lib in uv.lock (path source) was not checked against PyPI advisories",
+                    "remote-lib in uv.lock (url source) was not checked against PyPI advisories",
+                    "workspace-member in uv.lock (virtual source) was not checked against PyPI advisories",
+                ],
+            )
 
 
 class DockerDemo(unittest.TestCase):

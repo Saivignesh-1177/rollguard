@@ -274,6 +274,8 @@ CI runs them on Python 3.10 and 3.12 with actions pinned by SHA.
   `pyproject.toml` with no `[project]` dependencies (tool config only) doesn't make a project
   Python, and `package.json` keeps precedence over it. A pin that can't be edited in place is
   deferred with the reason.
+- Non-registry packages from `uv.lock` stay in the inventory. The scan notes
+  which entries were skipped when matching PyPI advisories.
 - The image inventory covers the base image, not packages your Dockerfile
   installs on top.
 - `apply` runs the project's installer and tests. Point it only at code you

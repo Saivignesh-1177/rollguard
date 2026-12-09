@@ -280,11 +280,12 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
     by_comp: dict[tuple, list] = {}
     for f in scan.findings:
         by_comp.setdefault((f.ecosystem, f.package, f.version, f.source, f.kind), []).append(f)
-    comps = {(c.ecosystem, c.name, c.version, c.source, c.kind): c for c in scan.components}
+    registry_components = [c for c in scan.components if c.matches_registry_advisories]
+    comps = {(c.ecosystem, c.name, c.version, c.source, c.kind): c for c in registry_components}
 
     # dependents' constraints from PyPI metadata (who requires what, at the pinned versions)
     py_specs: dict[str, list[tuple[str, str]]] = {}
-    for c in scan.components:
+    for c in registry_components:
         if c.ecosystem == "PyPI" and c.version:
             for dep, spec in registry.pypi_requires_specs(fetcher, c.name, c.version).items():
                 py_specs.setdefault(dep, []).append((f"{c.name} {c.version}", spec))

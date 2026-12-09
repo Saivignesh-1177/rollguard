@@ -36,6 +36,11 @@ class Component:
     dev: bool = False
     image: str = ""             # for os-package: the image it lives in
     also_declared: list[dict] = field(default_factory=list)  # other {"source", "line"} pinning the same version
+    source_kind: str = ""       # package origin recorded by uv.lock
+
+    @property
+    def matches_registry_advisories(self) -> bool:
+        return self.source_kind in ("", "registry")
 
     @property
     def purl(self) -> str:
@@ -61,7 +66,8 @@ class Component:
 
     @property
     def key(self) -> str:
-        return f"{self.ecosystem}|{self.name.lower()}|{self.version}|{self.source}"
+        key = f"{self.ecosystem}|{self.name.lower()}|{self.version}|{self.source}"
+        return f"{key}|{self.source_kind}" if self.source_kind else key
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -198,6 +204,7 @@ def parse_poetry_lock(path: Path, root: Path) -> list[Component]:
 
 
 _UV_ROOT_SOURCE = re.compile(r'^source\s*=\s*\{\s*(editable|virtual)\s*=\s*"\."\s*\}')
+_UV_SOURCE_KIND = re.compile(r"^source\s*=\s*\{\s*([\w-]+)\s*=")
 
 
 def parse_uv_lock(path: Path, root: Path) -> list[Component]:
@@ -218,11 +225,15 @@ def parse_uv_lock(path: Path, root: Path) -> list[Component]:
             if _UV_ROOT_SOURCE.match(s):
                 cur["root"] = True
                 continue
+            source_kind = _UV_SOURCE_KIND.match(s)
+            if source_kind:
+                cur["source_kind"] = source_kind.group(1)
             m = re.match(r'^(name|version)\s*=\s*"([^"]*)"', raw)
             if m and m.group(1) not in cur:
                 cur[m.group(1)] = m.group(2)
     return [Component(name=p["name"], version=p.get("version"), ecosystem="PyPI", source=rel, line=p["line"],
-                      spec=f"=={p['version']}" if p.get("version") else "", direct=False)
+                      spec=f"=={p['version']}" if p.get("version") else "", direct=False,
+                      source_kind=p.get("source_kind", "unknown"))
             for p in out if "name" in p and not p.get("root")]
 
 

@@ -44,20 +44,23 @@ def run_scan(root: Path, cfg: dict, fetcher: Fetcher, osv_db: str | None = None,
                 notes.append(f"OS packages of {ref} not inventoried: {e}")
 
     source = osv.OSVSource(fetcher, osv_db)
-    pairs = sorted({(c.ecosystem, c.name) for c in comps if c.version and c.ecosystem != "docker"})
+    pairs = sorted({(c.ecosystem, c.name) for c in comps
+                    if c.version and c.ecosystem != "docker" and c.matches_registry_advisories})
     try:
         advisories = source.advisories(pairs)
     except OfflineMiss as e:
         notes.append(f"OSV data missing in offline mode: {e}")
         advisories = {}
     for c in comps:
-        if c.ecosystem != "docker" and not c.version:
+        if not c.matches_registry_advisories:
+            notes.append(f"{c.name} in {c.source} ({c.source_kind} source) was not checked against PyPI advisories")
+        elif c.ecosystem != "docker" and not c.version:
             notes.append(f"{c.name} in {c.source} is not pinned ({c.spec or 'no version'}); cannot match it to advisories")
 
     # reachability inputs
     idx = reach.scan_imports(root)
-    py_parents, py_complete = registry.pypi_parent_graph(fetcher, comps) if any(
-        c.ecosystem == "PyPI" for c in comps) else ({}, True)
+    py_registry = [c for c in comps if c.ecosystem == "PyPI" and c.matches_registry_advisories]
+    py_parents, py_complete = registry.pypi_parent_graph(fetcher, py_registry) if py_registry else ({}, True)
     has_lock = any(c.ecosystem == "npm" and c.source.endswith("package-lock.json") for c in comps)
     npm_parents = registry.npm_parent_graph(comps)
     if not py_complete:
@@ -66,6 +69,8 @@ def run_scan(root: Path, cfg: dict, fetcher: Fetcher, osv_db: str | None = None,
     kev_db = None
     raw: list[tuple[sbom.Component, list[dict]]] = []
     for c in comps:
+        if not c.matches_registry_advisories:
+            continue
         recs = advisories.get((c.ecosystem, c.name), [])
         for group in osv.match(c, recs):
             ids = sorted({r["id"] for r in group} | {a for r in group for a in r.get("aliases", [])})
