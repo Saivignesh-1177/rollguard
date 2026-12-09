@@ -143,6 +143,10 @@ def cmd_apply(a) -> int:
     root, cfg, fetcher, res = _scan(a)
     if a.test_timeout:
         cfg["test_timeout"] = a.test_timeout
+    if a.no_split:
+        cfg["retry"]["split"] = False
+    if a.split_attempts is not None:
+        cfg["retry"]["max_attempts"] = a.split_attempts
     p = planmod.build_plan(res, fetcher)
     print(f"scan: {len(res.findings)} findings in {res.seconds}s; plan: {len(p.groups)} groups, {len(p.deferred)} deferred")
     print(planmod.plan_text(p))
@@ -167,6 +171,7 @@ def cmd_apply(a) -> int:
     s = ev["summary"]
     print(f"found {s['findings']}, groups kept {s.get('groups_kept', 0)}, "
           f"applied unverified {s.get('groups_unverified', 0)}, rolled back {s.get('groups_rolled_back', 0)}, "
+          + (f"split {s['groups_split']}, " if s.get("groups_split") else "") +
           f"fixed {s.get('findings_fixed', 'n/a')}, remaining {s.get('findings_remaining', 'n/a')}, "
           f"scan {s['scan_seconds']}s, apply {s.get('apply_seconds', 0)}s")
     print(f"report: {a.out_dir}/report.md")
@@ -219,6 +224,11 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--no-docker", action="store_true", help="skip container smoke checks")
     x.add_argument("--test-timeout", type=int, default=None, metavar="SECONDS",
                    help='seconds the test command may run (default 1800, or "test_timeout" in rollguard.json)')
+    x.add_argument("--no-split", action="store_true",
+                   help="roll a failed group back whole; do not retry its packages one by one")
+    x.add_argument("--split-attempts", type=int, default=None, metavar="N",
+                   help='verification runs spent retrying the members of one failed group (default 8, or '
+                        '"retry.max_attempts" in rollguard.json)')
     x.set_defaults(fn=cmd_apply)
 
     d = sub.add_parser("db", help="download OSV ecosystem exports for offline use")
