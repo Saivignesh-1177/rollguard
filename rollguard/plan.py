@@ -546,8 +546,15 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             plan.deferred.append({"package": c.name, "version": c.version, "findings": [f.id for f in os_findings],
                                   "source": c.source, "reason": "no newer tag found in the same family"})
 
-    coupled = co_upgrade(plan, scan, fetcher, pins, blocked, leads, low, risky) \
-        if cfg["policy"].get("co_upgrade", True) else []
+    coupled = []
+    if cfg["policy"].get("co_upgrade", True):
+        try:
+            coupled = co_upgrade(plan, scan, fetcher, pins, blocked, leads, low, risky)
+        except Exception as e:  # noqa: BLE001 - an optional pass must not take the whole plan down with it
+            done = {id(d) for d in plan.deferred}
+            plan.deferred += [b["entry"] for b in blocked if id(b["entry"]) not in done]
+            plan.notes.append(f"co-upgrade pass failed ({type(e).__name__}: {e}); the fixes it would have planned "
+                              f"together with other pins stay as they were, planned alone or deferred")
 
     # A pin in pyproject.toml is the input of the uv.lock next to it. Editing one without
     # regenerating the other leaves them disagreeing, so the lock is regenerated in the same group,
@@ -759,6 +766,10 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
                 defer("it needs a major upgrade (" + ", ".join(f"{c.package} {c.current} -> {c.target}" for c in chs
                                                                if c.bump == "major") + f" because {why}) and {stop}")
                 continue
+            if not it["reachable"] and policy.get("dev_major") and "lane" in Change.__dataclass_fields__:
+                for ch in chs:      # with the dev-major lane present and on, its majors are labelled as such
+                    if ch.bump == "major":
+                        ch.lane = "dev-major"
         fallback = [take_out(lead)] if it["kind"] == "planned" else []
         for ch in chs[1:]:
             mine = next((c for c in pins[normalize_pypi(ch.package)] if (c.source, c.version) == (ch.source, ch.current)), None)

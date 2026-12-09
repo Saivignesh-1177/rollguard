@@ -17,7 +17,8 @@ small as it can be, and nothing moves that no rule forces. The set is bounded (`
 bound, or when no release satisfies a rule, solve() returns the exact constraint that blocks.
 
 This reads the same `requires_dist` metadata the installer's resolver reads, without installing or
-running anything, so the plan stays read-only. The resolver itself has the last word in apply: a
+running anything, so the plan stays read-only. Requirements whose environment marker excludes the
+running interpreter (another Python version or platform) are skipped, as the installer skips them. The resolver itself has the last word in apply: a
 coupled group is checked with a pip dry run in the isolated environment, then installed and tested
 as one unit.
 """
@@ -61,7 +62,7 @@ def solve(fetcher, pins: dict[str, set], name: str, target: str, max_set: int = 
 
     def requires(pkg: str, ver: str) -> dict[str, str]:
         if (pkg, ver) not in requires_cache:
-            requires_cache[(pkg, ver)] = registry.pypi_requires_specs(fetcher, pkg, ver)
+            requires_cache[(pkg, ver)] = registry.pypi_requires_env(fetcher, pkg, ver)
         return requires_cache[(pkg, ver)]
 
     def allowed(pkg: str, ver: str) -> bool:

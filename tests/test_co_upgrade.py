@@ -34,6 +34,8 @@ class World:
             mock.patch.object(registry, "pypi_versions", lambda f, name: self.versions.get(name.lower())),
             mock.patch.object(registry, "pypi_requires_specs",
                               lambda f, name, version: dict(self.requires.get((name.lower(), version), {}))),
+            mock.patch.object(registry, "pypi_requires_env",
+                              lambda f, name, version: dict(self.requires.get((name.lower(), version), {}))),
             mock.patch.object(registry, "pypi_parent_graph", lambda f, comps: ({}, True)),
             mock.patch("rollguard.osv.OSVSource.advisories",
                        lambda s, pairs: {p: [advisory(i, p[1], fx) for i, (name, fx) in enumerate(self.adv)
@@ -172,7 +174,7 @@ class AnotherEnvironment(Case):
 
 class Solver(unittest.TestCase):
     def solve(self, requires, versions, pins, name, target, **kw):
-        with mock.patch.object(registry, "pypi_requires_specs", lambda f, n, v: dict(requires.get((n, v), {}))), \
+        with mock.patch.object(registry, "pypi_requires_env", lambda f, n, v: dict(requires.get((n, v), {}))), \
                 mock.patch.object(registry, "pypi_versions", lambda f, n: versions.get(n)):
             return coupgrade.solve(None, pins, name, target, **kw)
 
@@ -201,6 +203,41 @@ class Solver(unittest.TestCase):
                                 extra={"b": ["<2"]})
         self.assertIsNone(moves)
         self.assertIn("no newer b release accepts a 2.0", why)
+
+
+class Markers(unittest.TestCase):
+    """A requirement for another Python version or platform is not installed, so it forces no move."""
+
+    def test_python_version_and_platform_clauses(self):
+        import sys
+        this = "%d.%d" % sys.version_info[:2]
+        self.assertFalse(registry.marker_applies('python_version < "3.0"'))
+        self.assertTrue(registry.marker_applies(f'python_version >= "{this}"'))
+        self.assertTrue(registry.marker_applies(f'python_version == "{this}" and extra == "speedups"'))
+        self.assertFalse(registry.marker_applies('python_version < "3.0" and sys_platform == "linux"'))
+        self.assertTrue(registry.marker_applies(f'python_version < "3.0" or python_version >= "{this}"'))
+        self.assertFalse(registry.marker_applies('sys_platform == "no-such-os"'))
+        self.assertTrue(registry.marker_applies('(python_version < "3.0" or os_name == "nt") and extra == "x"'))  # nested: cautious
+        self.assertTrue(registry.marker_applies('something_new == "1"'))
+
+    def test_requirements_for_another_interpreter_are_skipped(self):
+        meta = {"info": {"requires_dist": ['urlkit<2.0,>=1.17.0', 'backport>=4.0; python_version < "3.0"',
+                                           'winonly>=1; sys_platform == "no-such-os"', 'speed>=1; extra == "speedups"',
+                                           'attrs (>=17.3.0)']}}
+        fetcher = mock.Mock()
+        fetcher.json.return_value = meta
+        self.assertEqual(registry.pypi_requires_env(fetcher, "webclient", "3.14.4"),
+                         {"urlkit": "<2.0,>=1.17.0", "attrs": ">=17.3.0"})
+
+    def test_a_failing_pass_leaves_the_plan_standing(self):
+        case = BlockedByADependent("test_switched_off_keeps_the_plain_deferral")
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        with mock.patch.object(plan.coupgrade, "solve", side_effect=RuntimeError("boom")):
+            p = case.plan(HELD, case.FILES)
+        self.assertEqual(p.groups, [])
+        self.assertEqual([d["package"] for d in p.deferred], ["locker"])
+        self.assertIn("co-upgrade pass failed (RuntimeError: boom)", p.notes[0])
 
 
 class ResolverDryRun(Case):
