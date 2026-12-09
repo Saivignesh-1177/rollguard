@@ -141,6 +141,8 @@ def cmd_report(a) -> int:
 
 def cmd_apply(a) -> int:
     root, cfg, fetcher, res = _scan(a)
+    if a.test_timeout:
+        cfg["test_timeout"] = a.test_timeout
     p = planmod.build_plan(res, fetcher)
     print(f"scan: {len(res.findings)} findings in {res.seconds}s; plan: {len(p.groups)} groups, {len(p.deferred)} deferred")
     print(planmod.plan_text(p))
@@ -163,7 +165,8 @@ def cmd_apply(a) -> int:
     residual = residual_box.get("r")
     ev = report.write_all(a.out_dir, res, p, applied, residual, offline=a.offline)
     s = ev["summary"]
-    print(f"found {s['findings']}, groups kept {s.get('groups_kept', 0)}, rolled back {s.get('groups_rolled_back', 0)}, "
+    print(f"found {s['findings']}, groups kept {s.get('groups_kept', 0)}, "
+          f"applied unverified {s.get('groups_unverified', 0)}, rolled back {s.get('groups_rolled_back', 0)}, "
           f"fixed {s.get('findings_fixed', 'n/a')}, remaining {s.get('findings_remaining', 'n/a')}, "
           f"scan {s['scan_seconds']}s, apply {s.get('apply_seconds', 0)}s")
     print(f"report: {a.out_dir}/report.md")
@@ -214,6 +217,8 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--no-git", action="store_true", help="use a temp copy instead of a git worktree")
     x.add_argument("--keep", action="store_true", help="keep the workspace directory for inspection")
     x.add_argument("--no-docker", action="store_true", help="skip container smoke checks")
+    x.add_argument("--test-timeout", type=int, default=None, metavar="SECONDS",
+                   help='seconds the test command may run (default 1800, or "test_timeout" in rollguard.json)')
     x.set_defaults(fn=cmd_apply)
 
     d = sub.add_parser("db", help="download OSV ecosystem exports for offline use")

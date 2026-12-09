@@ -59,6 +59,7 @@ flowchart LR
 | `rollguard/reach.py` | AST import scan for Python, `require`/`import` scan for JavaScript, tests excluded. Marks a package `indirect` when an imported package depends on it. |
 | `rollguard/registry.py` | PyPI, npm and Docker Hub metadata, PyPI `requires_dist` edges, endoflife.date lookups. Degrades to "unknown" rather than failing. |
 | `rollguard/prioritize.py` | Score: severity up to 40, exploitation up to 35, reachability up to 15, exposure 10, halved with no import path. One sentence per component. |
+| `rollguard/sources.py` | Finds the input of a compiled or locked pin (compile header, `.in`, `pyproject.toml`, `setup.cfg`): exact pins become extra edit sites, ranges become constraints. |
 | `rollguard/scan.py` | Glue for inventory, images, OSV, reachability, intel and scoring. |
 | `rollguard/plan.py` | Lowest version no advisory covers, filtered by constraints and other pins' `requires_dist`; low-risk and risky groups; coupled majors; same-major fallbacks; base image tags in the same line and variant; npm `overrides` second pass; unified diffs. |
 | `rollguard/apply.py` | Workspace (git worktree on `rollguard/remediate-<stamp>`, or a temp copy), baseline check, one group at a time, commit on pass, restore the touched files from a snapshot and reinstall on failure, then the fallback. `--write` copies verified changes back. |

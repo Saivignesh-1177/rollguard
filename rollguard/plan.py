@@ -23,6 +23,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
+import shutil
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -45,9 +46,12 @@ class Change:
     clears: list[str]
     remaining: list[str]
     reason: str
+    relock: list[str] = field(default_factory=list)   # uv.lock files to regenerate with `uv lock` after the edit
     spec: str = ""
-    mode: str = "pin"              # pin: edit the declared version; override: npm "overrides" entry
+    mode: str = "pin"              # pin: edit the declared version; override: npm "overrides" entry;
+                                   # arg: edit the default of the Dockerfile ARG a FROM line takes its tag from
     also: list[dict] = field(default_factory=list)   # other {"source", "line"} pinning the same version
+    arg: str = ""                  # mode "arg": the new "NAME=value"; `spec` holds the old one
 
 
 @dataclass
@@ -60,6 +64,7 @@ class Group:
     fallback: "Group | None" = None
     diff: str = ""
     score: int = 0
+    verified_by: str = "tests"     # tests | smoke | none: what in apply can exercise this change (see unverified_note)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -172,7 +177,7 @@ def edit_miss(root: Path, ch: Change) -> str:
         new = render(root, [ch])
     except EditMiss as e:
         return str(e)
-    for site in [{"source": ch.source, "line": ch.line}] + ch.also:
+    for site in _sites(ch):
         p = root / site["source"]
         if p.exists() and new.get(site["source"]) == p.read_text(encoding="utf-8"):
             return f"{ch.package}=={ch.current} not changed in {site['source']}"
@@ -193,8 +198,62 @@ def edit_npm_override(text: str, pkg: str, version: str) -> str:
 
 
 def edit_dockerfile(text: str, line: int, old_ref: str, new_ref: str) -> str:
+    if "$" in old_ref:
+        raise EditMiss(f"FROM {old_ref} takes its value from a build ARG; it is never replaced with a literal")
     lines = text.splitlines(keepends=True)
     lines[line - 1] = lines[line - 1].replace(old_ref, new_ref, 1)
+    return "".join(lines)
+
+
+_ARG_REF = re.compile(r"\$\{(\w+)\}|\$(\w+)")
+
+
+def arg_edit(text: str, from_line: int, spec: str, current_tag: str, target_tag: str):
+    """How to move a FROM line whose tag comes from a build ARG by editing the ARG default instead.
+
+    Returns (line, name, old value, new value), or a string saying why that is not safe. The FROM
+    line itself keeps its ${NAME} reference, so `--build-arg NAME=...` keeps working.
+    """
+    refs = list(_ARG_REF.finditer(spec))
+    names = {m.group(1) or m.group(2) for m in refs}
+    if len(refs) != 1:
+        return f"it uses {len(names)} build ARGs ({', '.join(sorted(names))})"
+    ref, name = refs[0].group(0), names.pop()
+    repo, colon, tag_tpl = spec.rpartition(":")
+    if not colon or ref not in tag_tpl or "$" in repo:
+        return f"ARG {name} is not only the tag"
+    prefix, suffix = tag_tpl.split(ref, 1)
+    found = None
+    for i, raw in enumerate(text.splitlines()[:from_line - 1], 1):
+        m = re.match(rf"^\s*ARG\s+{re.escape(name)}=(\S+)", raw, re.I)
+        if m:
+            found = (i, m.group(1).strip("\"'"))
+    if not found:
+        return f"ARG {name} has no default in this file (it is set at build time)"
+    line, old = found
+    if prefix + old + suffix != current_tag:
+        return f"ARG {name}={old} does not produce the tag {current_tag}"
+    if not (target_tag.startswith(prefix) and target_tag.endswith(suffix)
+            and len(target_tag) > len(prefix) + len(suffix)):
+        return f"{target_tag} cannot be written as {tag_tpl}"
+    return line, name, old, target_tag[len(prefix):len(target_tag) - len(suffix)]
+
+
+def edit_dockerfile_arg(text: str, line: int, old: str, new: str) -> str:
+    """Change `ARG NAME=old` to `ARG NAME=new` on `line`; `old` and `new` are "NAME=value"."""
+    lines = text.splitlines(keepends=True)
+    name, _, old_v = old.partition("=")
+    new_v = new.partition("=")[2]
+    pat = re.compile(rf"^(\s*ARG\s+{re.escape(name)}=[\"']?){re.escape(old_v)}(?=[\"']?\s*$)", re.I)
+    if not (0 < line <= len(lines)):
+        raise EditMiss(f"ARG {old} not found on line {line}")
+    body = lines[line - 1].rstrip("\r\n")
+    if re.match(rf"^\s*ARG\s+{re.escape(name)}=[\"']?{re.escape(new_v)}[\"']?\s*$", body, re.I):
+        return text   # another FROM fed by the same ARG already moved it
+    out, n = pat.subn(rf"\g<1>{new_v}", body, count=1)
+    if n != 1:
+        raise EditMiss(f"ARG {old} not found on line {line}")
+    lines[line - 1] = out + lines[line - 1][len(body):]
     return "".join(lines)
 
 
@@ -208,7 +267,9 @@ def render(root: Path, changes: list[Change]) -> dict[str, str]:
         return files[rel]
 
     for ch in changes:
-        if ch.ecosystem == "docker":
+        if ch.ecosystem == "docker" and ch.mode == "arg":
+            files[ch.source] = edit_dockerfile_arg(text(ch.source), ch.line, ch.spec, ch.arg)
+        elif ch.ecosystem == "docker":
             files[ch.source] = edit_dockerfile(text(ch.source), ch.line, ch.spec, _new_ref(ch))
         elif ch.ecosystem == "npm" and ch.mode == "override":
             pj = (Path(ch.source).parent / "package.json").as_posix()
@@ -218,11 +279,21 @@ def render(root: Path, changes: list[Change]) -> dict[str, str]:
             pj = (Path(ch.source).parent / "package.json").as_posix()
             files[pj] = edit_package_json(text(pj), ch.package, ch.spec or ch.current, ch.target)
         else:
-            for site in [{"source": ch.source, "line": ch.line}] + ch.also:
+            for site in _sites(ch):
                 rel = site["source"]
                 edit = edit_pyproject if Path(rel).name == "pyproject.toml" else edit_requirement
                 files[rel] = edit(text(rel), site["line"], ch.package, ch.current, ch.target)
     return files
+
+
+def _sites(ch: Change) -> list[dict]:
+    """Lines a change edits as text. A lock file is never edited by hand: mode "lock" changes only
+    the input pins in `also`, and `uv lock` rewrites the lock itself (see Change.relock)."""
+    return ([] if ch.mode == "lock" else [{"source": ch.source, "line": ch.line}]) + ch.also
+
+
+def uv_available() -> bool:
+    return shutil.which("uv") is not None
 
 
 def _new_ref(ch: Change) -> str:
@@ -252,11 +323,17 @@ def tag_family(tag: str):
 
 
 def choose_image_tag(current: str, tags: list[str]) -> dict:
+    """Newest tag in the same release line and variant, plus the newest tag of a later line if one exists.
+
+    The release line is the first two numbers (python 3.12, alpine 3.21, node 20.11). A floating
+    tag such as `3.12` already follows its line, so it has no in-line target: `3.15` is a different
+    release line, reported as `next_line` and never picked as the default target.
+    """
     fam = tag_family(current)
     if not fam:
         return {"target": None, "reason": f"tag '{current}' has no version number to stay in family with"}
     nums, suffix = fam
-    keep = 2 if len(nums) >= 3 else 1
+    keep = 2 if len(nums) >= 2 else 1
     same, newer_lines = [], []
     for t in tags:
         tf = tag_family(t)
@@ -294,6 +371,7 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
     risky: list[tuple[Change, Change | None, int]] = []
     images: list[tuple[Change, int]] = []
     image_targets: dict[str, str] = {}
+    arg_moves: dict[tuple[str, str], str] = {}
 
     for key, fs in sorted(by_comp.items(), key=lambda kv: -max(f.score for f in kv[1])):
         eco, name, ver, source, kind = key
@@ -304,11 +382,20 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             continue  # handled through base images below
         if kind == "base-image":
             continue
-        if not c.direct:
-            parents = ", ".join(c.parents[:3]) or "unknown parent"
+        lock = Path(source).name if Path(source).name in ("uv.lock", "poetry.lock") else ""
+        origin = "a direct dependency of the project" if c.direct else \
+            f"pulled in by {', '.join(c.parents[:3])}" if c.parents else "no parent recorded"
+        if lock == "poetry.lock":
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
-                                  "reason": f"transitive dependency (pulled in by {parents}); re-checked after direct "
-                                            f"bumps, pin with npm overrides if it survives them"})
+                                  "reason": f"locked in {source} ({origin}); Rollguard does not regenerate Poetry "
+                                            f"locks, so run `poetry update {name}` after raising the constraint that "
+                                            f"holds it"})
+            continue
+        if not c.direct and lock != "uv.lock":
+            how = "re-checked after direct bumps, pinned with npm overrides if it survives them" if eco == "npm" \
+                else "not declared in a file Rollguard edits, so upgrade the package that pulls it in"
+            plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
+                                  "reason": f"transitive dependency ({origin}); {how}"})
             continue
         recs = scan.advisories.get(f"{eco}|{name}", [])
         published = registry.pypi_versions(fetcher, name) if eco == "PyPI" else \
@@ -319,6 +406,10 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             for who, spec in py_specs.get(normalize_pypi(name), []):
                 specs.append(spec)
                 notes_c.append(f"{who} requires {name}{spec or ' (any)'}")
+        for decl in c.source_specs:
+            # the input a compiled or locked pin comes from: a target outside it would be undone or refused
+            specs.append(decl["spec"])
+            notes_c.append(f"{decl['source']}:{decl['line']} declares {name}{decl['spec']}, and {source} is generated from it")
         pick = choose_target(eco, name, ver, recs, published, specs)
         if not pick["full"] and not pick["fallback"]:
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
@@ -332,8 +423,16 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             return Change(ecosystem=eco, package=name, source=source, line=c.line, current=ver, target=target,
                           bump=versions.bump_kind(eco, ver, target),
                           clears=sorted(set(pick["before"]) - set(left)), remaining=left, reason=why, spec=c.spec,
-                          also=list(c.also_declared))
+                          also=list(c.also_declared), mode="lock" if lock else "pin",
+                          relock=[source] if lock else [])
 
+        if lock and not uv_available():
+            plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
+                                  "reason": f"locked in {source} ({origin}); the fix is `uv lock --upgrade-package "
+                                            f"{name}=={pick['full'] or pick['fallback']}`"
+                                            + (" after editing its pin in pyproject.toml" if c.also_declared else "")
+                                            + ", and uv is not installed here, so the lock cannot be regenerated"})
+            continue
         miss = edit_miss(root, mk(pick["full"] or pick["fallback"], ""))
         if miss:
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
@@ -372,41 +471,109 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         tags += registry.docker_tags(fetcher, c.name, f"{nums[0]}.") or []
         pick = choose_image_tag(tagsrc, sorted(set(tags)))
         top = max((f.score for f in os_findings), default=0)
-        if pick["target"]:
+        cross = not pick["target"] and bool(pick.get("next_line")) and cfg["policy"].get("allow_image_line_change", False)
+        target = pick["next_line"] if cross else pick["target"]
+        if target:
             ch = Change(ecosystem="docker", package=c.name, source=c.source, line=c.line, current=c.version,
-                        target=pick["target"], bump="patch",
+                        target=target, bump="major" if cross else "patch",
                         clears=[], remaining=[], spec=c.spec,
-                        reason="newest tag in the same version line and variant; OS package fixes are measured by rescanning the new image")
-            images.append((ch, top))
-            image_targets[c.name] = pick["target"]
+                        reason=("newer release line, planned because policy.allow_image_line_change is set; a release "
+                                "line change can break the build or the application" if cross else
+                                "newest tag in the same version line and variant") +
+                               "; OS package fixes are measured by rescanning the new image")
+            why_not = ""
+            if "$" in c.spec:
+                how = arg_edit((root / c.source).read_text(encoding="utf-8"), c.line, c.spec, c.version, target)
+                if isinstance(how, str):
+                    why_not = how
+                else:
+                    ch.line, ch.mode = how[0], "arg"
+                    ch.spec, ch.arg = f"{how[1]}={how[2]}", f"{how[1]}={how[3]}"
+                    ch.reason += f"; the FROM line keeps its ${{{how[1]}}} reference and the ARG default moves instead"
+                    prior = arg_moves.setdefault((c.source, how[1]), ch.arg)
+                    if prior != ch.arg:
+                        why_not = f"ARG {how[1]} also feeds another FROM line that would need {prior}"
+                    elif any(o.mode == "arg" and o.source == c.source and o.arg == ch.arg for o, _ in images):
+                        ch = None   # the group that moves this ARG already covers this FROM line
+            if why_not:
+                plan.deferred.append({"package": c.name, "version": c.version, "findings": [f.id for f in os_findings],
+                                      "source": c.source,
+                                      "reason": f"FROM {c.spec} takes its tag from a build ARG and Rollguard never replaces "
+                                                f"an ARG reference with a literal; {target} was not planned because {why_not}"})
+            elif ch is not None:
+                images.append((ch, top))
+                image_targets[c.name] = target
         eol = registry.image_eol(fetcher, c.name, c.version, time.strftime("%Y-%m-%d"))
         if eol and eol["is_eol"]:
             plan.notes.append(f"{ref}: release line {eol['product']} {eol['cycle']} reached end of life on {eol['eol']} "
                               f"(endoflife.date). Advisory feeds stop tracking a line after EOL, so a clean rescan inside "
                               f"this line does not mean the image is free of known flaws.")
-        if pick.get("next_line"):
+        if pick.get("next_line") and not cross:
+            floating = len(nums) == 2
             plan.deferred.append({"package": c.name, "version": c.version, "findings": [f.id for f in os_findings],
                                   "source": c.source,
                                   "reason": f"newer release line {pick['next_line']} exists; changing release line is "
                                             f"outside the tag family and needs a human decision"
+                                            + (f" (the floating tag {c.version} already follows its own line on every "
+                                               f"rebuild)" if floating else "")
+                                            + "; set policy.allow_image_line_change to plan it as a risky group"
                                             + (f". This line is end of life since {eol['eol']}, so that move is the real fix"
                                                if eol and eol["is_eol"] else "")})
         if not pick["target"] and not pick.get("next_line"):
             plan.deferred.append({"package": c.name, "version": c.version, "findings": [f.id for f in os_findings],
                                   "source": c.source, "reason": "no newer tag found in the same family"})
 
+    # A pin in pyproject.toml is the input of the uv.lock next to it. Editing one without
+    # regenerating the other leaves them disagreeing, so the lock is regenerated in the same group,
+    # and a change that cannot do that (no uv) is not planned at all.
+    def lock_of(ch: Change) -> str:
+        for site in ch.also:
+            lk = (Path(site["source"]).parent / "uv.lock").as_posix()
+            if Path(site["source"]).name == "pyproject.toml" and (root / lk).is_file():
+                return lk
+        return ""
+
+    planned = [ch for chs in low.values() for ch in chs] + [x for ch, fb, _ in risky for x in (ch, fb) if x]
+    twins: dict[tuple, list[Change]] = {}
+    for ch in planned:
+        if ch.mode == "lock":
+            twins.setdefault((ch.source, normalize_pypi(ch.package), ch.current), []).append(ch)
+    drop: set[int] = set()
+    for ch in planned:
+        lk = lock_of(ch) if ch.mode != "lock" else ""
+        if not lk:
+            continue
+        if not uv_available():
+            drop.add(id(ch))
+            plan.deferred.append({"package": ch.package, "version": ch.current, "findings": ch.clears,
+                                  "source": ch.source,
+                                  "reason": f"{ch.package}=={ch.current} is also pinned in pyproject.toml, which {lk} locks; "
+                                            f"uv is not installed here, so the lock cannot be regenerated to match and "
+                                            f"the pin was left alone"})
+            continue
+        ch.relock = [lk]
+        twin = twins.get((lk, normalize_pypi(ch.package), ch.current), [])
+        drop.update(id(t) for t in twin)   # the lock entry moves with this change, not on its own
+        ch.reason += f"; {lk} is regenerated in the same step"
+    if drop:
+        low = {src: [ch for ch in chs if id(ch) not in drop] for src, chs in low.items()}
+        low = {src: chs for src, chs in low.items() if chs}
+        risky = [(ch, fb if fb and id(fb) not in drop else None, top) for ch, fb, top in risky if id(ch) not in drop]
+
     # assemble groups
     n = 0
     for source, chs in sorted(low.items()):
         n += 1
-        manifest = ", ".join(sorted(render(root, chs))) or source
+        manifest = ", ".join(sorted(set(render(root, chs)) | {lk for ch in chs for lk in ch.relock})) or source
         g = Group(id=f"G{n}", title=f"patch/minor bumps in {manifest}", risk="low", kind="deps", changes=chs,
                   score=max((f.score for f in scan.findings if f.source == source and f.package in {c.package for c in chs}), default=0))
         plan.groups.append(g)
     for ch, top in images:
         n += 1
-        plan.groups.append(Group(id=f"G{n}", title=f"base image {ch.package}:{ch.current} -> {ch.target}",
-                                 risk="low", kind="base-image", changes=[ch], score=top))
+        plan.groups.append(Group(id=f"G{n}", title=f"base image {ch.package}:{ch.current} -> {ch.target}"
+                                 + (" (release line change)" if ch.bump == "major" else ""),
+                                 risk="risky" if ch.bump == "major" else "low", kind="base-image", changes=[ch],
+                                 score=top))
     for members, why in couple_risky(risky, fetcher):
         n += 1
         chs = [m[0] for m in members]
@@ -421,9 +588,38 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         plan.groups.append(g)
     for g in plan.groups:
         g.diff = unified_diff(root, render(root, g.changes))
+        g.verified_by = verified_by(g, cfg, root)
         if g.fallback:
             g.fallback.diff = unified_diff(root, render(root, g.fallback.changes))
+            g.fallback.verified_by = verified_by(g.fallback, cfg, root)
     return plan
+
+
+def verified_by(g: Group, cfg: dict, root: Path) -> str:
+    """What apply can use to check a group: "tests", "smoke" (container smoke check only) or "none".
+
+    Apply installs and tests the project at its root. A Dockerfile is exercised only by the
+    container smoke check of `smoke.dockerfile`, and a package.json below the root by nothing.
+    """
+    smoke = cfg.get("smoke", {})
+    worst = "tests"
+    for ch in g.changes:
+        if ch.ecosystem == "docker":
+            on = smoke.get("enabled", "auto") is not False and ch.source == smoke.get("dockerfile", "Dockerfile")
+            worst = "smoke" if on and worst != "none" else "none"
+        elif ch.ecosystem == "npm" and (Path(ch.source).parent != Path(".") or any(root.glob("requirements*.txt"))):
+            worst = "none"
+    return worst
+
+
+def unverified_note(g: Group) -> str:
+    """Plan time warning for a group that apply may only be able to report as applied, unverified."""
+    if g.verified_by == "smoke":
+        return ("checked only by the container smoke check; if that does not run (no docker, --no-docker), "
+                "the group is reported as applied, unverified")
+    if g.verified_by == "none":
+        return "nothing in apply exercises this file, so the group will be reported as applied, unverified"
+    return ""
 
 
 def build_override_group(scan: ScanResult, fetcher: Fetcher, gid: str) -> Group | None:
@@ -462,8 +658,10 @@ def build_override_group(scan: ScanResult, fetcher: Fetcher, gid: str) -> Group 
                               reason="transitive package still vulnerable after direct upgrades; npm override to the lowest clean version in the same major line"))
     if not changes:
         return None
-    return Group(id=gid, title="npm overrides for transitive packages: " + ", ".join(f"{c.package}@{c.target}" for c in changes),
-                 risk="risky", kind="deps", changes=changes, score=max(f.score for fs in by_pkg.values() for f in fs))
+    g = Group(id=gid, title="npm overrides for transitive packages: " + ", ".join(f"{c.package}@{c.target}" for c in changes),
+              risk="risky", kind="deps", changes=changes, score=max(f.score for fs in by_pkg.values() for f in fs))
+    g.verified_by = verified_by(g, scan.config, Path(scan.root))
+    return g
 
 
 def couple_risky(risky: list, fetcher: Fetcher) -> list[tuple[list, str]]:
@@ -516,9 +714,13 @@ def plan_text(plan: Plan) -> str:
                 out.append(f"   {c.package} {c.current} -> {c.target}; OS package fixes are measured by rescanning the new image")
             else:
                 out.append(f"   {c.package} {c.current} -> {c.target} ({c.bump}); clears {len(c.clears)}, leaves {len(c.remaining)}")
+            for lk in c.relock:
+                out.append(f"      then {lk} is regenerated: uv lock --upgrade-package {c.package}=={c.target}")
         if g.fallback:
             for c in g.fallback.changes:
                 out.append(f"   fallback if it fails: {c.package} {c.current} -> {c.target} ({c.bump}); clears {len(c.clears)}, leaves {len(c.remaining)}")
+        if unverified_note(g):
+            out.append(f"   verification: {unverified_note(g)}")
         out.append(g.diff.rstrip() or "   (no textual diff)")
         out.append("")
     for d in plan.deferred:
@@ -534,9 +736,24 @@ def load_plan(d: dict) -> Plan:
             return None
         return Group(id=x["id"], title=x["title"], risk=x["risk"], kind=x["kind"],
                      changes=[Change(**c) for c in x["changes"]], fallback=g(x.get("fallback")), diff=x.get("diff", ""),
-                     score=x.get("score", 0))
+                     score=x.get("score", 0), verified_by=x.get("verified_by", "tests"))
     return Plan(groups=[g(x) for x in d["groups"]], deferred=d.get("deferred", []), notes=d.get("notes", []))
 
 
 def dumps(plan: Plan) -> str:
     return json.dumps(plan.to_dict(), indent=2)
+
+
+def requirement_files(plan: Plan) -> list[str]:
+    """Every requirements*.txt a group of the plan (or its fallback) edits, sorted."""
+    out = set()
+    for g in plan.groups:
+        for grp in (g, g.fallback):
+            for ch in (grp.changes if grp else []):
+                if ch.ecosystem == "PyPI":
+                    for site in _sites(ch):
+                        name = Path(site["source"]).name
+                        if name.startswith("requirements") and name.endswith(".txt"):
+                            out.add(site["source"])
+    return sorted(out)
+

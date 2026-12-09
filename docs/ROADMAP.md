@@ -70,7 +70,7 @@ unless the project's own checks pass, and every decision is written down.
 ## Smaller items
 
 - CVSS 4.0 scoring with the FIRST macro-vector table.
-- `poetry.lock` and `uv.lock` editing (scan already reads both).
+- `poetry.lock` editing (scan already reads it; `uv.lock` is upgraded through `uv lock`).
 - Maven and Gradle, Cargo, Go module bumps with `go get` and `go mod tidy`.
 - CSAF VEX output next to OpenVEX.
 - Signed evidence bundles (in-toto attestation) for auditors.

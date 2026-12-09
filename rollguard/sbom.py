@@ -38,6 +38,8 @@ class Component:
     image: str = ""             # for os-package: the image it lives in
     also_declared: list[dict] = field(default_factory=list)  # other {"source", "line"} pinning the same version
     source_kind: str = ""       # package origin recorded by uv.lock; empty means unknown and is checked like a registry package
+    source_specs: list[dict] = field(default_factory=list)  # {"source", "line", "spec"}: what the input file
+    # (requirements.in, pyproject.toml, setup.cfg) of a compiled or locked pin allows; see sources.py
 
     @property
     def matches_registry_advisories(self) -> bool:
@@ -206,19 +208,32 @@ def parse_poetry_lock(path: Path, root: Path) -> list[Component]:
 
 _UV_ROOT_SOURCE = re.compile(r'^source\s*=\s*\{\s*(editable|virtual)\s*=\s*"\."\s*\}')
 _UV_SOURCE_KIND = re.compile(r"^source\s*=\s*\{\s*([\w-]+)\s*=")
+_UV_DEP = re.compile(r'\{\s*name\s*=\s*"([^"]+)"')
 
 
 def parse_uv_lock(path: Path, root: Path) -> list[Component]:
     """Read the [[package]] tables of a uv.lock with a line parser (no tomllib, so 3.10 works).
 
-    The project's own entry (source = { editable = "." } or { virtual = "." }) is skipped.
+    The project's own entry (source = { editable = "." } or { virtual = "." }) is skipped, but its
+    dependency lists decide which packages are direct. Every other package's `dependencies`
+    give the parents of what it pulls in.
     """
-    out, cur = [], None
+    out, cur, pkg, table, in_deps = [], None, None, "", False
     rel = path.relative_to(root).as_posix()
     for i, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         s = raw.strip()
+        if pkg is not None and s != "[[package]]":
+            if raw.startswith("["):
+                table, in_deps = s.strip("[]"), False
+            elif not table and re.match(r"^dependencies\s*=\s*\[", raw):
+                in_deps = True
+            if in_deps or table in ("package.optional-dependencies", "package.dev-dependencies"):
+                pkg["deps"] += _UV_DEP.findall(raw)
+            if in_deps and s.endswith("]"):
+                in_deps = False
         if s == "[[package]]":
-            cur = {"line": i}
+            cur = pkg = {"line": i, "deps": []}
+            table, in_deps = "", False
             out.append(cur)
         elif raw.startswith("[") and cur is not None:
             cur = None  # [package.dependencies], [package.metadata], ... end the name/version part
@@ -232,8 +247,16 @@ def parse_uv_lock(path: Path, root: Path) -> list[Component]:
             m = re.match(r'^(name|version)\s*=\s*"([^"]*)"', raw)
             if m and m.group(1) not in cur:
                 cur[m.group(1)] = m.group(2)
+    direct = {normalize_pypi(d) for p in out if p.get("root") for d in p["deps"]}
+    parents: dict[str, set[str]] = {}
+    for p in out:
+        if "name" in p and not p.get("root"):
+            for d in p["deps"]:
+                parents.setdefault(normalize_pypi(d), set()).add(p["name"])
     return [Component(name=p["name"], version=p.get("version"), ecosystem="PyPI", source=rel, line=p["line"],
-                      spec=f"=={p['version']}" if p.get("version") else "", direct=False,
+                      spec=f"=={p['version']}" if p.get("version") else "",
+                      direct=normalize_pypi(p["name"]) in direct,
+                      parents=sorted(parents.get(normalize_pypi(p["name"]), ())),
                       source_kind=p.get("source_kind", ""))
             for p in out if "name" in p and not p.get("root")]
 
@@ -458,7 +481,10 @@ def inventory(root: Path, use_syft: bool | None = None, scope: dict | None = Non
         if first is not c and Path(c.source).name == "pyproject.toml" and c.line != first.line:
             # the same pin twice in one pyproject.toml: one component, both lines edited together
             first.also_declared.append({"source": c.source, "line": c.line})
-    return fold_pyproject_pins(list(uniq.values()))
+    out = fold_pyproject_pins(list(uniq.values()))
+    from . import sources
+    sources.link(root, out)
+    return out
 
 
 def fold_pyproject_pins(comps: list[Component]) -> list[Component]:

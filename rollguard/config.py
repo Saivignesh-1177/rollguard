@@ -15,7 +15,8 @@ DEFAULTS: dict = {
         "exclude": [],            # more directory names or relative paths to leave out
     },
     "test_command": None,         # list of argv; auto-detected when null
-    "install": True,              # install dependencies before running tests
+    "test_timeout": 1800,         # seconds the test command may run before the step fails
+    "install": True,              # install dependencies before running tests; false leaves the venv empty
     "smoke": {
         "enabled": "auto",        # auto: on when a Dockerfile exists and docker answers
         "dockerfile": "Dockerfile",
@@ -26,11 +27,14 @@ DEFAULTS: dict = {
     },
     "behaviour_command": None,    # argv whose stdout is compared before and after each change
     "behaviour_must_match": False,
+    "install_requirements": None, # requirements files to install, in this order; null: the first
+                                  # requirements*.txt in the root plus every one the plan changes
     "constraints": {},            # package -> extra version specifier the fix must satisfy
     "policy": {
         "defer_unreachable_major": True,
         "allow_major": True,
         "scan_images": True,
+        "allow_image_line_change": False,   # plan a base image move to a newer release line (3.12 -> 3.15) as risky
     },
     "ignore": [],                 # advisory ids to skip entirely
 }
