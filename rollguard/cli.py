@@ -34,6 +34,10 @@ def _common(p: argparse.ArgumentParser, optional_path: bool = False) -> None:
     p.add_argument("--include", action="append", default=[], metavar="DIR",
                    help="scan this directory although it is left out by default (examples, docs, fixtures, "
                         "vendored code); repeatable, relative to the project")
+    p.add_argument("--dev-major", action="store_true",
+                   help="plan major upgrades of packages nothing imports (test runners, linters, build tools) as "
+                        "their own risky groups, verified by the tests and rolled back on failure, in place of "
+                        "deferring them by policy")
     p.add_argument("--no-default-excludes", action="store_true",
                    help="scan every directory; only .git, node_modules, virtualenvs and build output are skipped")
 
@@ -44,6 +48,8 @@ def _scan(a):
     cfg["scan"]["include"] = list(cfg["scan"].get("include") or []) + list(a.include)
     if a.no_default_excludes:
         cfg["scan"]["default_excludes"] = False
+    if a.dev_major:
+        cfg["policy"]["dev_major"] = True
     fetcher = Fetcher(a.cache or default_cache(), offline=a.offline)
     res = run_scan(root, cfg, fetcher, osv_db=a.osv_db, use_syft=False if a.no_syft else None,
                    scan_images=False if a.no_images else None)

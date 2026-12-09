@@ -32,6 +32,8 @@ DEFAULTS: dict = {
     "constraints": {},            # package -> extra version specifier the fix must satisfy
     "policy": {
         "defer_unreachable_major": True,
+        "dev_major": False,       # plan majors of packages nothing imports (test runners, linters, build tools)
+                                  # as their own risky "dev-major" groups in place of deferring them
         "allow_major": True,
         "scan_images": True,
         "allow_image_line_change": False,   # plan a base image move to a newer release line (3.12 -> 3.15) as risky

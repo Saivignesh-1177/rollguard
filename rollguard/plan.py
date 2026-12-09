@@ -52,6 +52,7 @@ class Change:
                                    # arg: edit the default of the Dockerfile ARG a FROM line takes its tag from
     also: list[dict] = field(default_factory=list)   # other {"source", "line"} pinning the same version
     arg: str = ""                  # mode "arg": the new "NAME=value"; `spec` holds the old one
+    lane: str = ""                 # "dev-major": a major upgrade of a package nothing imports, planned on request
 
 
 @dataclass
@@ -59,7 +60,7 @@ class Group:
     id: str
     title: str
     risk: str                      # low | risky
-    kind: str                      # deps | base-image
+    kind: str                      # deps | base-image | dev-major (opt-in lane, see DEV_MAJOR)
     changes: list[Change]
     fallback: "Group | None" = None
     diff: str = ""
@@ -80,6 +81,13 @@ class Plan:
 
     def to_dict(self) -> dict:
         return {"groups": [g.to_dict() for g in self.groups], "deferred": self.deferred, "notes": self.notes}
+
+
+DEV_MAJOR = ("dev-major lane: the import scan found no path from the application's code to this package, which is "
+             "what linters, test runners and build tools look like, so a major upgrade cannot break an application "
+             "import. It is still a major upgrade: it is planned only on request (policy.dev_major or --dev-major), "
+             "in its own risky group, and it is kept only if the project's install and tests pass with it; a "
+             "failure rolls it back like any other group")
 
 
 # ------------------------------------------------------------------ version selection
@@ -443,6 +451,10 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             if ch.bump == "major":
                 if not cfg["policy"].get("allow_major", True):
                     target = None
+                elif not reachable and cfg["policy"].get("defer_unreachable_major", True) \
+                        and cfg["policy"].get("dev_major", False):
+                    ch.lane = "dev-major"
+                    ch.reason += "; major upgrade of a package nothing imports, tried in the opt-in dev-major lane"
                 elif not reachable and cfg["policy"].get("defer_unreachable_major", True):
                     plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
                                           "reason": f"fix needs a major upgrade to {pick['full']} and the import scan found no "
@@ -574,7 +586,10 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
                                  + (" (release line change)" if ch.bump == "major" else ""),
                                  risk="risky" if ch.bump == "major" else "low", kind="base-image", changes=[ch],
                                  score=top))
-    for members, why in couple_risky(risky, fetcher):
+    sets = couple_risky(risky, fetcher)
+    # the dev-major lane goes last, so changes to what the application imports are settled before the tooling moves
+    sets = [x for x in sets if not all(m[0].lane for m in x[0])] + [x for x in sets if all(m[0].lane for m in x[0])]
+    for members, why in sets:
         n += 1
         chs = [m[0] for m in members]
         fbs = [m[1] for m in members if m[1]]
@@ -585,6 +600,8 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         if fbs:
             g.fallback = Group(id=f"G{n}b", title="fallback " + " + ".join(
                 f"{c.package} {c.current} -> {c.target}" for c in fbs), risk="low", kind="deps", changes=fbs, score=top)
+        if all(c.lane == "dev-major" for c in chs):
+            g.kind, g.title = "dev-major", "dev-major " + g.title[len("major "):]
         plan.groups.append(g)
     for g in plan.groups:
         g.diff = unified_diff(root, render(root, g.changes))
@@ -721,6 +738,8 @@ def plan_text(plan: Plan) -> str:
                 out.append(f"   fallback if it fails: {c.package} {c.current} -> {c.target} ({c.bump}); clears {len(c.clears)}, leaves {len(c.remaining)}")
         if unverified_note(g):
             out.append(f"   verification: {unverified_note(g)}")
+        if g.kind == "dev-major":
+            out.append(f"   {DEV_MAJOR}")
         out.append(g.diff.rstrip() or "   (no textual diff)")
         out.append("")
     for d in plan.deferred:
