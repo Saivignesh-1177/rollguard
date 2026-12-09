@@ -594,15 +594,14 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         chs = [m[0] for m in members]
         fbs = [m[1] for m in members if m[1]]
         top = max(m[2] for m in members)
-        dev = all(c.lane == "dev-major" for c in chs)
-        title = ("dev-major upgrade " if dev else "major upgrade ") + " + ".join(
-            f"{c.package} {c.current} -> {c.target}" for c in chs)
-        g = Group(id=f"G{n}", title=title + (f" (coupled: {why})" if why else ""), risk="risky",
-                  kind="dev-major" if dev else "deps",
+        title = "major upgrade " + " + ".join(f"{c.package} {c.current} -> {c.target}" for c in chs)
+        g = Group(id=f"G{n}", title=title + (f" (coupled: {why})" if why else ""), risk="risky", kind="deps",
                   changes=chs, score=top)
         if fbs:
             g.fallback = Group(id=f"G{n}b", title="fallback " + " + ".join(
                 f"{c.package} {c.current} -> {c.target}" for c in fbs), risk="low", kind="deps", changes=fbs, score=top)
+        if all(c.lane == "dev-major" for c in chs):
+            g.kind, g.title = "dev-major", "dev-major " + g.title[len("major "):]
         plan.groups.append(g)
     for g in plan.groups:
         g.diff = unified_diff(root, render(root, g.changes))
