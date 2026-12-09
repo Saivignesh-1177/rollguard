@@ -27,6 +27,7 @@ def summarize(scan, the_plan=None, applied=None, residual=None) -> dict:
         s["deferred"] = len(the_plan.deferred)
     if applied is not None:
         s["groups_kept"] = sum(1 for g in applied.groups if g.outcome == "kept")
+        s["groups_unverified"] = sum(1 for g in applied.groups if g.outcome == "unverified")
         s["groups_rolled_back"] = sum(1 for g in applied.groups if g.outcome == "rolled-back")
         s["apply_seconds"] = applied.seconds
         s["aborted"] = applied.aborted
@@ -78,6 +79,7 @@ def markdown(ev: dict) -> str:
         L.append(f"| change groups planned | {s['groups_planned']} (deferred items: {s['deferred']}) |")
     if "groups_kept" in s:
         L.append(f"| groups kept after verification | {s['groups_kept']} |")
+        L.append(f"| groups applied, unverified | {s.get('groups_unverified', 0)} |")
         L.append(f"| groups rolled back automatically | {s['groups_rolled_back']} |")
     if "findings_fixed" in s:
         L.append(f"| findings fixed (confirmed by rescan) | {s['findings_fixed']} |")
@@ -110,7 +112,8 @@ def markdown(ev: dict) -> str:
             if g.get("fallback"):
                 plan_groups[g["fallback"]["id"]] = g["fallback"]
         for g in a["groups"]:
-            mark = {"kept": "KEPT", "rolled-back": "ROLLED BACK"}.get(g["outcome"], g["outcome"])
+            mark = {"kept": "KEPT", "unverified": "APPLIED, UNVERIFIED",
+                    "rolled-back": "ROLLED BACK"}.get(g["outcome"], g["outcome"])
             L.append(f"### {g['group']} [{g['risk']}] {g['title']}: {mark}")
             L.append("")
             for c in g["changes"]:
@@ -119,6 +122,9 @@ def markdown(ev: dict) -> str:
             v = g.get("verification") or {}
             for st in v.get("steps", []):
                 L.append(f"- {st['name']}: {'passed' if st['ok'] else 'FAILED'} in {st['seconds']}s ({_md_escape(st['detail'])})")
+            if g["outcome"] == "unverified":
+                L.append(f"- Applied but not verified: {g['reason']}. The steps above passed without exercising "
+                         f"this change, so treat it as an unreviewed edit.")
             if g["outcome"] == "rolled-back":
                 L.append(f"- Rolled back because {g['reason']}.")
                 bad = next((st for st in v.get("steps", []) if not st["ok"]), None)
@@ -134,6 +140,11 @@ def markdown(ev: dict) -> str:
         L += ["## Planned changes (not applied)", ""]
         for g in ev["plan"]["groups"]:
             L.append(f"### {g['group'] if 'group' in g else g['id']} [{g['risk']}] {g['title']}")
+            if g.get("verified_by", "tests") != "tests":
+                L += ["", "Verification: " + ("container smoke check only; without it this group is reported as "
+                                              "applied, unverified." if g["verified_by"] == "smoke" else
+                                              "nothing in apply exercises this file; it will be reported as "
+                                              "applied, unverified.")]
             L += ["", "```diff", g["diff"].strip(), "```", ""]
 
     if ev.get("plan") and ev["plan"]["deferred"]:
@@ -156,7 +167,8 @@ def markdown(ev: dict) -> str:
           "reachability hint (15) and exposure from rollguard.json (10); no import path halves the total. "
           "Every change was made in a separate workspace, verified with the project's own tests, a container "
           "smoke check where a Dockerfile exists, and a behaviour diff where configured. Failed groups were rolled "
-          "back automatically. OpenVEX statements are in vex.openvex.json.", ""]
+          "back automatically. A group marked applied, unverified passed those steps without any of them "
+          "exercising the changed file; it is not counted as kept. OpenVEX statements are in vex.openvex.json.", ""]
     return "\n".join(L)
 
 

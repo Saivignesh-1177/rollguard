@@ -4,6 +4,7 @@ the tail of its output, which goes straight into the evidence report.
 """
 from __future__ import annotations
 
+import contextlib
 import difflib
 import os
 import shutil
@@ -68,8 +69,18 @@ def _run(name: str, argv: list[str], cwd: Path, timeout: int = 900, env: dict | 
         out = scrub(r.stdout + r.stderr, cwd)
         return StepResult(name, r.returncode == 0, round(time.perf_counter() - t0, 2),
                           f"exit {r.returncode}: {' '.join([Path(argv[0]).stem] + argv[1:6])}", out[-TAIL:])
-    except (OSError, subprocess.TimeoutExpired) as e:
+    except subprocess.TimeoutExpired as e:
+        tail = e.output if isinstance(e.output, str) else (e.output or b"").decode("utf-8", "replace")
+        return StepResult(name, False, round(time.perf_counter() - t0, 2),
+                          f"timed out after {timeout}s: {' '.join([Path(argv[0]).stem] + argv[1:6])}"
+                          + (' (raise "test_timeout" or pass --test-timeout)' if name == "tests" else ""),
+                          scrub(tail, cwd)[-TAIL:])
+    except OSError as e:
         return StepResult(name, False, round(time.perf_counter() - t0, 2), f"{type(e).__name__}: {e}")
+
+
+class IsolationError(RuntimeError):
+    """The virtual environment could not be made, so nothing may run in its place."""
 
 
 class Verifier:
@@ -80,11 +91,15 @@ class Verifier:
             "node" if (self.project / "package.json").exists() else \
             "python" if self._pyproject_deps() else "other"
         self.venv = self.project / ".rollguard-venv"
+        self.test_timeout = int(cfg.get("test_timeout") or 1800)
         smoke = cfg["smoke"]
         dockerfile = self.project / smoke.get("dockerfile", "Dockerfile")
         want = smoke.get("enabled", "auto")
         self.smoke_on = dockerfile.exists() and (want is True or (want == "auto" and (
             use_docker if use_docker is not None else docker_available())))
+        self.smoke_off = "" if self.smoke_on else (
+            f"there is no {smoke.get('dockerfile', 'Dockerfile')}" if not dockerfile.exists() else
+            "smoke.enabled is false" if want is False else "docker was not available or --no-docker was given")
         self.npm = shutil.which("npm") or "npm"
 
     # ------------------------------------------------------------- helpers
@@ -103,19 +118,63 @@ class Verifier:
         sub = "Scripts/python.exe" if os.name == "nt" else "bin/python"
         return str(self.venv / sub)
 
+    def ensure_venv(self) -> StepResult | None:
+        """Create the project's virtual environment if it is missing. Returns a failed step when it cannot be made.
+
+        Python never runs from the interpreter Rollguard itself runs in: with "install": false the
+        environment is still created, just left empty, so a test command that installs packages
+        writes into the workspace and not into the host.
+        """
+        if Path(self.python).exists():
+            return None
+        r = _run("venv", [sys.executable, "-m", "venv", str(self.venv)], self.project, 300)
+        if r.ok and Path(self.python).exists():
+            return None
+        r.ok = False
+        r.detail = ("could not create the virtual environment .rollguard-venv, and Rollguard does not fall back to "
+                    f"the host interpreter; nothing was run ({r.detail})")
+        return r
+
+    def _uses_python(self) -> bool:
+        cmds = [self.cfg.get("test_command") or [], self.cfg.get("behaviour_command") or []]
+        return self.kind == "python" or any("{python}" in argv for argv in cmds)
+
+    @contextlib.contextmanager
+    def _activated(self):
+        """Run project commands with the virtual environment first on PATH, so a bare `python`, `pip`
+        or `pytest` in a test command resolves inside it and not in the host."""
+        if not Path(self.python).exists():
+            yield
+            return
+        saved = {k: os.environ.get(k) for k in ("PATH", "VIRTUAL_ENV", "PYTHONHOME")}
+        os.environ["VIRTUAL_ENV"] = str(self.venv)
+        os.environ["PATH"] = str(Path(self.python).parent) + os.pathsep + (saved["PATH"] or "")
+        os.environ.pop("PYTHONHOME", None)
+        try:
+            yield
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
     def _expand(self, argv: list[str]) -> list[str]:
-        py = self.python if Path(self.python).exists() else sys.executable
-        return [py if a == "{python}" else self.npm if a == "{npm}" else a for a in argv]
+        if "{python}" in argv and not Path(self.python).exists():
+            bad = self.ensure_venv()
+            if bad is not None:
+                raise IsolationError(bad.detail)
+        return [self.python if a == "{python}" else self.npm if a == "{npm}" else a for a in argv]
 
     # ------------------------------------------------------------- steps
     def install(self) -> StepResult | None:
+        if self._uses_python():
+            bad = self.ensure_venv()   # also when "install" is false: tests must not reach the host interpreter
+            if bad is not None:
+                return bad
         if not self.cfg.get("install", True):
             return None
         if self.kind == "python":
-            if not Path(self.python).exists():
-                r = _run("venv", [sys.executable, "-m", "venv", str(self.venv)], self.project, 300)
-                if not r.ok:
-                    return r
             pip = [self.python, "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-input"]
             reqs = sorted(self.project.glob("requirements*.txt"))
             # pyproject.toml's declared dependencies are installed too, without building the project,
@@ -130,24 +189,42 @@ class Verifier:
         return None
 
     def tests(self) -> StepResult | None:
+        if self._uses_python():
+            bad = self.ensure_venv()
+            if bad is not None:
+                return bad
+        try:
+            with self._activated():
+                return self._tests()
+        except IsolationError as e:
+            return StepResult("isolation", False, 0.0, str(e))
+
+    def _tests(self) -> StepResult | None:
         argv = self.cfg.get("test_command")
         if argv:
-            return _run("tests", self._expand(argv), self.project, 1800)
+            return _run("tests", self._expand(argv), self.project, self.test_timeout)
         if self.kind == "python":
             start = "tests" if (self.project / "tests").is_dir() else "."
-            py = self.python if Path(self.python).exists() else sys.executable
-            return _run("tests", [py, "-m", "unittest", "discover", "-s", start, "-t", "."], self.project, 1800)
+            return _run("tests", [self.python, "-m", "unittest", "discover", "-s", start, "-t", "."], self.project,
+                        self.test_timeout)
         if self.kind == "node":
             import json
             pkg = json.loads((self.project / "package.json").read_text(encoding="utf-8"))
             if "test" in pkg.get("scripts", {}):
-                return _run("tests", [self.npm, "test", "--silent"], self.project, 1800)
+                return _run("tests", [self.npm, "test", "--silent"], self.project, self.test_timeout)
         return None
 
     def behaviour(self) -> tuple[StepResult | None, str | None]:
-        argv = self.cfg.get("behaviour_command")
-        if not argv:
+        if not self.cfg.get("behaviour_command"):
             return None, None
+        try:
+            with self._activated():
+                return self._behaviour()
+        except IsolationError as e:
+            return StepResult("isolation", False, 0.0, str(e)), None
+
+    def _behaviour(self) -> tuple[StepResult | None, str | None]:
+        argv = self.cfg.get("behaviour_command")
         t0 = time.perf_counter()
         try:
             p = subprocess.run(self._expand(argv), cwd=self.project, capture_output=True, text=True,
