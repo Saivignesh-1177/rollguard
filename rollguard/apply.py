@@ -145,6 +145,11 @@ def unverified_reason(g: planmod.Group, ver: Verifier, v: Verification) -> str:
     ran = {s.name for s in v.steps}
     gaps = []
     for ch in g.changes:
+        if any(Path(lk).name == "poetry.lock" for lk in ch.relock) and not planmod.tests_use_poetry(ver.cfg):
+            gaps.append("poetry regenerated the lock, but the tests did not install from poetry.lock (the install "
+                        "step reads requirements files, pyproject.toml and uv.lock); a test_command that runs poetry, "
+                        "such as `poetry install` then `poetry run pytest`, has the new lock tested")
+            continue
         if ch.ecosystem == "docker":
             if ch.source != ver.cfg["smoke"].get("dockerfile", "Dockerfile"):
                 gaps.append(f"{ch.source} is not the Dockerfile the container smoke check builds")

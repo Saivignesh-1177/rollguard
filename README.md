@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 164 tests` ... `OK` | 8 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 177 tests` ... `OK` | 8 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -431,7 +431,10 @@ consistent:
   command; apply rolls the group back if uv refuses or leaves the old version.
   Without `uv` on PATH the entry is deferred with that command as the reason.
   A pin in `pyproject.toml` is never edited next to a `uv.lock` that cannot be
-  regenerated. `poetry.lock` entries are deferred; Rollguard does not run Poetry.
+  regenerated.
+- `poetry.lock` entries are upgraded with `poetry update --lock <package>`
+  when `poetry` is on PATH (see "Partial fixes and Poetry locks" below);
+  without it they are deferred with that command as the reason.
 - Deferral reasons name the lock file and the real parent ("locked in uv.lock
   (pulled in by flask)"); npm wording is only used for npm packages.
 
@@ -512,6 +515,38 @@ requests, read-only) and `rollguard-apply-pr.yml` (weekly apply that opens one
 pull request in your repository). This repository tests the action against
 the bundled demos in [.github/workflows/action-test.yml](.github/workflows/action-test.yml).
 
+### Partial fixes and Poetry locks
+
+**Partial fixes.** When the chosen version does not clear every advisory of
+its package (the same-major fallback after a failed major, or a version held
+back by another pin), the plan, the report and the evidence say exactly what
+is left: which advisories the new version still has, the next version that
+clears them, and why that one was not chosen.
+
+```text
+   protobuf 3.20.1 -> 3.20.3 (patch); clears 3, leaves 1
+      partial fix: 3.20.3 still has GHSA-xxxx; the next version that clears it is 5.29.5
+      (major from 3.20.1); not chosen because it is a major upgrade, which is planned as
+      its own risky group or deferred by policy
+```
+
+report.md gets a "Partial fixes" table for kept groups, and each change in
+`evidence.json` carries `partial: {next_version, bump, why_not}`.
+
+**Poetry locks.** With `poetry` on PATH an entry of `poetry.lock` is planned
+as a lock change: apply runs `poetry update --lock --no-interaction <package>`
+in the lock's directory (the lock is rewritten, nothing is installed) and
+checks that the package is now at or above the planned version. Poetry picks
+the newest version the constraints in `pyproject.toml` allow, so the result
+can be newer than the planned minimum but never outside what the project
+declares. If poetry fails or leaves the package below the target, the group
+is rolled back. A fix that needs a major upgrade is deferred with the reason:
+`poetry update` does not leave a caret constraint, so raise the constraint
+yourself. Rollguard's install step does not read `poetry.lock`, so the group
+is applied, unverified unless your `test_command` runs poetry (for example
+`["bash", "-c", "poetry install && poetry run pytest"]`). Without poetry the
+entry is deferred with the command to run.
+
 ## Field trials
 
 [trials/](trials/) holds 20 public Python projects picked by stated criteria
@@ -530,7 +565,7 @@ published yet.
 python -m unittest -v
 ```
 
-164 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+177 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses
