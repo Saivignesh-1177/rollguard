@@ -4,10 +4,10 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from suture import intel, osv, reach
-from suture.net import Fetcher, OfflineMiss
-from suture.prioritize import Finding, score_finding
-from suture.sbom import Component
+from rollguard import intel, osv, reach
+from rollguard.net import Fetcher, OfflineMiss
+from rollguard.prioritize import Finding, score_finding
+from rollguard.sbom import Component
 
 FIX = Path(__file__).resolve().parent / "fixtures" / "cache"
 

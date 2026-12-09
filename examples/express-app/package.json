@@ -2,7 +2,7 @@
   "name": "express-demo",
   "version": "1.0.0",
   "private": true,
-  "description": "SUTURE demo target: an Express API pinned to old releases",
+  "description": "Rollguard demo target: an Express API pinned to old releases",
   "main": "app.js",
   "scripts": {
     "start": "node server.js",

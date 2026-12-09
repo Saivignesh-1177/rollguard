@@ -17,10 +17,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from suture import config, plan  # noqa: E402
-from suture.intel import KEV_URL  # noqa: E402
-from suture.net import Fetcher, cache_key  # noqa: E402
-from suture.scan import run_scan  # noqa: E402
+from rollguard import config, plan  # noqa: E402
+from rollguard.intel import KEV_URL  # noqa: E402
+from rollguard.net import Fetcher, cache_key  # noqa: E402
+from rollguard.scan import run_scan  # noqa: E402
 
 CACHE = ROOT / "tests" / "fixtures" / "cache"
 

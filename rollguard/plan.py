@@ -5,7 +5,7 @@ For each vulnerable, directly declared package:
 1. Candidates are every "fixed" version named by any OSV record for the
    package, plus published versions from the registry when known. Anything
    not newer than the current version, any prerelease, and anything that
-   breaks a declared constraint (suture.json "constraints", or a dependent's
+   breaks a declared constraint (rollguard.json "constraints", or a dependent's
    requires_dist specifier from PyPI metadata) is dropped.
 2. The target is the *lowest* remaining candidate that no OSV record for the
    package marks as affected. Lowest first means patch beats minor beats

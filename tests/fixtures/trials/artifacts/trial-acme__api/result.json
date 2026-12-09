@@ -1,0 +1,8 @@
+{"schema": 1, "repo": "acme/api", "ref": "main", "path": "service", "commit": "fedcba9876543210fedc", "rollguard_version": "0.2.0",
+ "python": "3.12.8", "steps": {"scan": {"exit": 0, "seconds": 1.0, "error": ""}, "plan": {"exit": 0, "seconds": 1.0, "error": ""},
+ "apply": {"exit": 2, "seconds": 30.0, "error": ""}, "verify": {"exit": 0, "seconds": 0.1, "error": ""}},
+ "scan": {"components": 10, "findings": 3, "by_priority": {"P1": 0, "P2": 1, "P3": 2, "P4": 0}, "in_kev": 0, "notes": []},
+ "plan": {"groups": [{"id": "G1", "title": "patch/minor bumps in requirements.txt", "risk": "low"}], "deferred": [], "notes": []},
+ "apply": {"workspace_mode": "git", "aborted": "baseline verification failed before any change (tests: exit 1); a change cannot be judged against a red baseline",
+           "baseline_failed_step": "tests", "groups": [], "findings_fixed": null, "findings_remaining": null, "new_findings_introduced": null, "seconds": 30.0},
+ "rollguard_errors": []}

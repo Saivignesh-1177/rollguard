@@ -1,8 +1,9 @@
-"""Per-project settings, read from suture.json in the project root."""
+"""Per-project settings, read from rollguard.json in the project root."""
 from __future__ import annotations
 
 import copy
 import json
+import sys
 from pathlib import Path
 
 DEFAULTS: dict = {
@@ -40,8 +41,32 @@ def _deep(base: dict, over: dict) -> dict:
     return out
 
 
+LEGACY_CONFIG = "suture.json"    # name before the rename; read with a warning for one release
+LEGACY_ENV_PREFIX = "SUTURE_"
+
+
+def _warn(msg: str) -> None:
+    print(f"rollguard: warning: {msg}", file=sys.stderr)
+
+
+def legacy_env(env) -> dict:
+    """Copy of `env` where each old SUTURE_* variable also sets its ROLLGUARD_* name, with a warning.
+
+    A ROLLGUARD_* value that is already set wins over the old name."""
+    out = dict(env)
+    for k, v in env.items():
+        if k.startswith(LEGACY_ENV_PREFIX):
+            new = "ROLLGUARD_" + k[len(LEGACY_ENV_PREFIX):]
+            _warn(f"{k} is deprecated and will be removed in the next release; use {new}")
+            out.setdefault(new, v)
+    return out
+
+
 def load(root: Path, path: str | None = None) -> dict:
-    p = Path(path) if path else Path(root) / "suture.json"
+    p = Path(path) if path else Path(root) / "rollguard.json"
+    if not path and not p.exists() and (Path(root) / LEGACY_CONFIG).exists():
+        p = Path(root) / LEGACY_CONFIG
+        _warn(f"{p} uses the old file name; rename it to rollguard.json (the old name is read for one more release)")
     cfg = _deep(DEFAULTS, json.loads(p.read_text(encoding="utf-8"))) if p.exists() else copy.deepcopy(DEFAULTS)
     cfg["name"] = cfg["name"] or Path(root).resolve().name
     return cfg

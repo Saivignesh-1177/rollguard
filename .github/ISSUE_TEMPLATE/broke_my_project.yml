@@ -1,0 +1,61 @@
+name: It broke my project
+description: Rollguard kept a change that broke your build, tests or app, or changed files it should not have.
+title: "[broke] "
+labels: [bug, broke-a-project]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is the report that matters most. A kept group that breaks something means verification missed it, and that is the thing Rollguard exists to prevent.
+        Please remove anything private (internal package names, hostnames, tokens) before posting. Security problems in Rollguard itself go through private reporting (see SECURITY.md).
+  - type: dropdown
+    id: how
+    attributes:
+      label: How did it break
+      options:
+        - A group was kept but my tests fail with it
+        - A group was kept, tests pass, but the app misbehaves
+        - Files outside the plan were changed
+        - My working tree changed without --write
+        - The pull request from the action was wrong
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, what you saw instead, and how you noticed.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command or workflow
+      description: The exact command, or the action step with its inputs.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: groups
+    attributes:
+      label: The group that broke things
+      description: From report.md, the group heading, its diff and its verification lines.
+      render: markdown
+  - type: textarea
+    id: tests
+    attributes:
+      label: Why the tests did not catch it
+      description: If you know. For example, the broken path has no test, or the test command in rollguard.json skips it.
+  - type: input
+    id: version
+    attributes:
+      label: Rollguard version
+      placeholder: output of rollguard --version, or the action ref
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS, Python and package manager versions
+      placeholder: e.g. ubuntu-24.04, Python 3.12.8, pip 25.1

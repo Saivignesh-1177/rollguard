@@ -1,6 +1,6 @@
 # Research: how remediation is done today, and the gap
 
-Short survey done before writing SUTURE (December 2026). Each tool is described
+Short survey done before writing Rollguard (December 2026). Each tool is described
 by what its own documentation says it does. Links are at the end of each
 section.
 
@@ -126,12 +126,12 @@ your project, and none verifies a fix.
    vulnerable function lists. Precise but costly, and the curated data is the
    moat. https://semgrep.dev/docs/semgrep-supply-chain/overview
 
-## The gap SUTURE fills
+## The gap Rollguard fills
 
 Every tool above does one or two of: find, prioritize, propose. None of the
 open-source ones closes the loop:
 
-| step | Dependabot / Renovate | osv-scanner fix | Trivy / Grype | SUTURE phase 1 |
+| step | Dependabot / Renovate | osv-scanner fix | Trivy / Grype | Rollguard phase 1 |
 |---|---|---|---|---|
 | find (SBOM + advisories) | yes | yes | yes | yes, OSV online or offline zip |
 | explain priority (KEV, EPSS, CVSS, reach, exposure) | partial | severity filter | severity | yes, in words, per finding |
@@ -145,4 +145,4 @@ open-source ones closes the loop:
 
 The bet: the expensive part of remediation is not finding the CVE, it is the
 engineer hour spent deciding whether the upgrade is safe and backing it out
-when it is not. SUTURE automates that decision loop and writes down why.
+when it is not. Rollguard automates that decision loop and writes down why.

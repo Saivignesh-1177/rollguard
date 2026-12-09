@@ -1,0 +1,21 @@
+# fixture: three projects with results, one with none
+candidates:
+  - repo: acme/web
+    ref: main
+    path: .
+    test: '"$PY" -m pytest -q tests'
+    why: Rolls back one group.
+  - repo: acme/api
+    ref: main
+    path: service
+    test: '"$PY" manage.py test'
+    why: Tests fail before any change.
+  - repo: acme/cli
+    ref: trunk
+    path: .
+    test: 'echo it''s fine'
+    why: Rollguard crashes in plan.
+  - repo: acme/gone
+    ref: main
+    path: .
+    why: Job timed out, no artifact.

@@ -13,7 +13,7 @@ import subprocess
 from .net import Fetcher
 from .sbom import Component
 
-SCRIPT = ("cat /etc/os-release; echo __SUTURE__; "
+SCRIPT = ("cat /etc/os-release; echo __ROLLGUARD__; "
           "cat /lib/apk/db/installed 2>/dev/null || cat /var/lib/dpkg/status 2>/dev/null")
 
 
@@ -36,7 +36,7 @@ def _run_inventory(image: str) -> dict:
 
 
 def parse_inventory(text: str) -> dict:
-    os_release, _, db = text.partition("__SUTURE__")
+    os_release, _, db = text.partition("__ROLLGUARD__")
     osr = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', os_release, re.M))
     os_id, ver = osr.get("ID", ""), osr.get("VERSION_ID", "")
     pkgs: dict[str, str] = {}

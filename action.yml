@@ -1,0 +1,135 @@
+name: "Rollguard dependency remediation"
+description: "Scan dependencies for known advisories, plan grouped upgrades, apply them, run your tests and roll back a group that breaks."
+author: "Saivignesh-1177"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  mode:
+    description: "scan (findings only), plan (findings and the upgrade plan) or apply (apply each group in a separate worktree, run the project's tests, roll back failures). scan and plan do not execute project code."
+    required: false
+    default: "scan"
+  paths:
+    description: "Project directories to process, one per line or comma separated, relative to the workspace."
+    required: false
+    default: "."
+  fail-on:
+    description: "Fail the step when an open finding has this priority or higher: P1, P2, P3 or P4. Empty never fails on findings. In apply mode this looks at what is still open after the rescan."
+    required: false
+    default: ""
+  report-dir:
+    description: "Where report.md, evidence.json, vex.openvex.json, sbom.cdx.json and summary.md are written. Empty uses $RUNNER_TEMP/rollguard-report, outside the checkout, so the report does not make the tree dirty and apply can use a git worktree."
+    required: false
+    default: ""
+  offline:
+    description: "true to make no network calls for advisory data; needs `cache` to hold recorded responses."
+    required: false
+    default: "false"
+  cache:
+    description: "Directory for cached advisory and registry responses. Empty uses the default under the runner's home."
+    required: false
+    default: ""
+  no-docker:
+    description: "true to skip the container build and smoke check in apply mode."
+    required: false
+    default: "false"
+  open-pull-request:
+    description: "apply mode only. true pushes the verified branch to the repository running this workflow and opens a pull request there. Off unless you set it. Needs contents: write and pull-requests: write."
+    required: false
+    default: "false"
+  pull-request-base:
+    description: "Base branch for the pull request. Empty uses the branch the workflow runs on."
+    required: false
+    default: ""
+  token:
+    description: "Token used only to push the branch and open the pull request when open-pull-request is true."
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  findings:
+    description: "Findings in the scan, summed over all paths."
+    value: ${{ steps.run.outputs.findings }}
+  findings-remaining:
+    description: "Findings still open: after the rescan in apply mode, otherwise the same as findings."
+    value: ${{ steps.run.outputs.findings-remaining }}
+  findings-fixed:
+    description: "Findings a rescan confirmed fixed (apply mode)."
+    value: ${{ steps.run.outputs.findings-fixed }}
+  highest-priority:
+    description: "Highest priority among open findings (P1 to P4), empty when there are none."
+    value: ${{ steps.run.outputs.highest-priority }}
+  groups-planned:
+    description: "Upgrade groups in the plan (plan and apply modes)."
+    value: ${{ steps.run.outputs.groups-planned }}
+  groups-kept:
+    description: "Groups that passed verification and were kept (apply mode)."
+    value: ${{ steps.run.outputs.groups-kept }}
+  groups-rolled-back:
+    description: "Groups that failed verification and were rolled back (apply mode)."
+    value: ${{ steps.run.outputs.groups-rolled-back }}
+  report-dir:
+    description: "Absolute path of the report directory, for an upload step."
+    value: ${{ steps.run.outputs.report-dir }}
+  pull-request-urls:
+    description: "URLs of pull requests opened in this repository, space separated; empty unless open-pull-request is true and a group was kept."
+    value: ${{ steps.pr.outputs.urls }}
+
+runs:
+  using: "composite"
+  steps:
+    # Inputs reach the scripts only through env, never by interpolation into the shell line.
+    - name: Run rollguard
+      id: run
+      shell: bash
+      env:
+        ROLLGUARD_MODE: ${{ inputs.mode }}
+        ROLLGUARD_PATHS: ${{ inputs.paths }}
+        ROLLGUARD_FAIL_ON: ${{ inputs.fail-on }}
+        ROLLGUARD_REPORT_DIR: ${{ inputs.report-dir }}
+        ROLLGUARD_OFFLINE: ${{ inputs.offline }}
+        ROLLGUARD_CACHE: ${{ inputs.cache }}
+        ROLLGUARD_NO_DOCKER: ${{ inputs.no-docker }}
+        ROLLGUARD_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        PY="$(command -v python3 || command -v python || true)"
+        if [ -z "$PY" ]; then
+          echo "::error::rollguard needs Python 3.10 or newer on the runner; add actions/setup-python before this step."
+          exit 2
+        fi
+        "$PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else "rollguard needs Python 3.10 or newer")'
+        # The package is stdlib only, so it runs from the action checkout with nothing installed.
+        # sys.path is set in-process so PYTHONPATH does not leak into the project's own test run.
+        "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); from rollguard import gha; sys.exit(gha.main())' "$ROLLGUARD_ACTION_PATH"
+
+    - name: Open a pull request in this repository
+      id: pr
+      if: ${{ always() && inputs.mode == 'apply' && inputs.open-pull-request == 'true' && steps.run.outputs.branches != '' && steps.run.outputs.branches != '0' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPORT_DIR: ${{ steps.run.outputs.report-dir }}
+        BASE: ${{ inputs.pull-request-base || github.ref_name }}
+        EVENT: ${{ github.event_name }}
+      run: |
+        set -euo pipefail
+        case "$EVENT" in
+          schedule|workflow_dispatch|push) ;;
+          *) echo "::error::open-pull-request only works on schedule, workflow_dispatch and push events, not $EVENT."; exit 2 ;;
+        esac
+        auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+        echo "::add-mask::$auth"
+        urls=""
+        while IFS="$(printf '\t')" read -r branch body path; do
+          [ -n "$branch" ] || continue
+          # The only remote ever written to is the repository this workflow runs in.
+          git -C "$path" -c "http.extraheader=AUTHORIZATION: basic $auth" push \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "refs/heads/$branch:refs/heads/$branch"
+          url="$(gh pr create --repo "$GITHUB_REPOSITORY" --head "$branch" --base "$BASE" \
+            --title "rollguard: verified dependency upgrades in $path" --body-file "$body")"
+          echo "opened $url"
+          urls="$urls $url"
+        done < "$REPORT_DIR/branches.tsv"
+        echo "urls=${urls# }" >> "$GITHUB_OUTPUT"

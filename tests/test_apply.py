@@ -10,9 +10,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from suture import config, verify
-from suture.apply import run_apply
-from suture.plan import Change, EditMiss, Group, Plan, edit_miss, edit_pyproject, render, unified_diff
+from rollguard import config, verify
+from rollguard.apply import run_apply
+from rollguard.plan import Change, EditMiss, Group, Plan, edit_miss, edit_pyproject, render, unified_diff
 
 CHECK = """import sys
 text = open('requirements.txt').read()
@@ -96,11 +96,11 @@ class ApplyTests(unittest.TestCase):
         git("-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "init")
         res, _ = self.run_it()
         self.assertEqual(res.workspace_mode, "git")
-        self.assertTrue(res.branch.startswith("suture/remediate-"))
+        self.assertTrue(res.branch.startswith("rollguard/remediate-"))
         log = git("log", "--format=%s", res.branch)
-        self.assertIn("suture G1", log)
-        self.assertIn("suture G2b", log)
-        self.assertNotIn("suture G2:", log)
+        self.assertIn("rollguard G1", log)
+        self.assertIn("rollguard G2b", log)
+        self.assertNotIn("rollguard G2:", log)
         self.assertEqual(git("status", "--porcelain"), "")
         self.assertIn("demo-lib==1.4.0", git("show", f"{res.branch}:requirements.txt"))
 

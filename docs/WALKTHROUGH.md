@@ -8,20 +8,20 @@ depends on the ones before it.
 
 | file | what to look at |
 |---|---|
-| `suture/versions.py` | Four comparators (PEP 440, SemVer, dpkg, apk) behind one `compare(ecosystem, a, b)`. `bump_kind` treats a 0.x minor bump as major, as SemVer says. `pep440_satisfies` and `npm_satisfies` evaluate constraints. They never raise on odd input. |
-| `suture/net.py` | `Fetcher`: every network call goes through it. Responses are cached by a hash of method, URL and body. `offline=True` turns a cache miss into `OfflineMiss` instead of a request. `shape=` trims big responses before caching. 429 and 5xx are retried with backoff. The test fixtures are just a recorded cache directory. |
-| `suture/sbom.py` | `Component` and the parsers. Note that parsers keep the file and line of each declaration: the planner edits that exact line later. `to_cyclonedx` writes the SBOM. |
-| `suture/dockerimg.py` | Runs a base image once with `--network none` and reads `/etc/os-release` plus the apk or dpkg database. Memoized in the cache so tests replay it. |
-| `suture/osv.py` | `OSVSource.advisories` asks OSV for *all* advisories per package (no version in the query) because the planner needs the history. `_in_range` implements the OSV range algorithm (introduced, fixed, last_affected). `group_advisories` merges GHSA, PYSEC and CVE twins so one flaw is one finding. |
-| `suture/intel.py` | CVSS 3.x base score from the vector (spec section 7.1, including the round-up function), KEV and EPSS fetchers. |
-| `suture/reach.py` | AST import scan for Python, regex `require`/`import` scan for JS, test files excluded. `assess` walks up the dependency graph to call a package "indirect" when an imported package depends on it. |
-| `suture/registry.py` | PyPI, npm and Docker Hub metadata, PyPI `requires_dist` graph, endoflife.date lookup. |
-| `suture/prioritize.py` | The score and its explanation. Read the module docstring first; the weights are there. |
-| `suture/scan.py` | Glue: inventory, images, OSV, reachability, intel, findings. |
-| `suture/plan.py` | `choose_target` (lowest clean version, then same-major fallback), `couple_risky` (merge majors that need each other), `choose_image_tag` (same line, same variant), `build_override_group` (npm second pass), text edits and diffs. |
-| `suture/verify.py` | Install, tests, Docker smoke check, behaviour diff. `scrub` keeps local paths out of evidence. |
-| `suture/apply.py` | `Workspace` (git worktree or copy), `_try` (snapshot, write, verify, commit or restore and reinstall), `run_apply` (baseline first, then groups, fallbacks, follow-up pass, `--write`). |
-| `suture/vex.py`, `suture/report.py` | OpenVEX statements and the Markdown/JSON evidence. |
+| `rollguard/versions.py` | Four comparators (PEP 440, SemVer, dpkg, apk) behind one `compare(ecosystem, a, b)`. `bump_kind` treats a 0.x minor bump as major, as SemVer says. `pep440_satisfies` and `npm_satisfies` evaluate constraints. They never raise on odd input. |
+| `rollguard/net.py` | `Fetcher`: every network call goes through it. Responses are cached by a hash of method, URL and body. `offline=True` turns a cache miss into `OfflineMiss` instead of a request. `shape=` trims big responses before caching. 429 and 5xx are retried with backoff. The test fixtures are just a recorded cache directory. |
+| `rollguard/sbom.py` | `Component` and the parsers. Note that parsers keep the file and line of each declaration: the planner edits that exact line later. `to_cyclonedx` writes the SBOM. |
+| `rollguard/dockerimg.py` | Runs a base image once with `--network none` and reads `/etc/os-release` plus the apk or dpkg database. Memoized in the cache so tests replay it. |
+| `rollguard/osv.py` | `OSVSource.advisories` asks OSV for *all* advisories per package (no version in the query) because the planner needs the history. `_in_range` implements the OSV range algorithm (introduced, fixed, last_affected). `group_advisories` merges GHSA, PYSEC and CVE twins so one flaw is one finding. |
+| `rollguard/intel.py` | CVSS 3.x base score from the vector (spec section 7.1, including the round-up function), KEV and EPSS fetchers. |
+| `rollguard/reach.py` | AST import scan for Python, regex `require`/`import` scan for JS, test files excluded. `assess` walks up the dependency graph to call a package "indirect" when an imported package depends on it. |
+| `rollguard/registry.py` | PyPI, npm and Docker Hub metadata, PyPI `requires_dist` graph, endoflife.date lookup. |
+| `rollguard/prioritize.py` | The score and its explanation. Read the module docstring first; the weights are there. |
+| `rollguard/scan.py` | Glue: inventory, images, OSV, reachability, intel, findings. |
+| `rollguard/plan.py` | `choose_target` (lowest clean version, then same-major fallback), `couple_risky` (merge majors that need each other), `choose_image_tag` (same line, same variant), `build_override_group` (npm second pass), text edits and diffs. |
+| `rollguard/verify.py` | Install, tests, Docker smoke check, behaviour diff. `scrub` keeps local paths out of evidence. |
+| `rollguard/apply.py` | `Workspace` (git worktree or copy), `_try` (snapshot, write, verify, commit or restore and reinstall), `run_apply` (baseline first, then groups, fallbacks, follow-up pass, `--write`). |
+| `rollguard/vex.py`, `rollguard/report.py` | OpenVEX statements and the Markdown/JSON evidence. |
 | `examples/` | Three targets. The Flask app imports `flask.Markup` on purpose so the Flask 3 upgrade fails for a real reason. |
 | `tests/` | `test_pipeline_offline.py` is the best place to see the whole thing work end to end without a network. |
 
@@ -60,12 +60,12 @@ depends on the ones before it.
 
 ## Interview questions
 
-1. Why does SUTURE query OSV without a version, when the API can filter by version for you?
+1. Why does Rollguard query OSV without a version, when the API can filter by version for you?
 2. Walk through `_in_range` for events `introduced 0, fixed 2.2.3, introduced 2.3.0, fixed 2.3.8` and version 2.3.1.
 3. Why is a 0.18.0 to 0.19.0 upgrade treated as major?
 4. The Flask 3 upgrade passed install and failed tests. What would have happened with Dependabot? With `osv-scanner fix`?
 5. What is the difference between "not imported" and "not reachable"? When is a VEX `not_affected` claim from an import scan wrong?
-6. EPSS 0.02 and CVSS 9.8, or EPSS 0.6 and CVSS 5.3: which do you fix first, and how does the SUTURE formula answer?
+6. EPSS 0.02 and CVSS 9.8, or EPSS 0.6 and CVSS 5.3: which do you fix first, and how does the Rollguard formula answer?
 7. Why does a rescan show 0 findings for `alpine:3.14.10`, and why is that misleading?
 8. What can go wrong when `apply` runs a project's tests, and how would you sandbox it?
 9. Why are npm overrides marked risky even when they are patch bumps?

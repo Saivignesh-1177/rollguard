@@ -1,0 +1,64 @@
+name: I tried it
+description: Tell us how a run went on your project, good or bad. Short is fine.
+title: "[tried] "
+labels: [field-report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying Rollguard. Every report is read and gets a reply, and the decision it leads to is logged in docs/FEEDBACK_LOG.md (without your name unless you ask for it).
+        Please leave out private package names, hostnames and anything else you would not post publicly.
+  - type: dropdown
+    id: type
+    attributes:
+      label: Project type
+      multiple: true
+      options:
+        - Python web app or API
+        - Python library
+        - Python CLI or tool
+        - Node app
+        - Container image
+        - Monorepo
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How you ran it
+      multiple: true
+      options:
+        - rollguard quickstart
+        - rollguard scan or plan
+        - rollguard apply
+        - GitHub Action, scan or plan
+        - GitHub Action, apply
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: Findings, groups kept or rolled back, time taken, anything surprising.
+    validations:
+      required: true
+  - type: textarea
+    id: missing
+    attributes:
+      label: What was missing
+      description: A manifest it did not read, a step you had to do by hand, output you could not act on.
+  - type: dropdown
+    id: again
+    attributes:
+      label: Would you run it again
+      options:
+        - "Yes, as is"
+        - "Yes, if what I listed above was fixed"
+        - "No"
+        - "Not sure yet"
+  - type: textarea
+    id: tools
+    attributes:
+      label: What you use today for dependency updates
+      description: Dependabot, Renovate, pip-audit, OSV-Scanner, by hand, nothing. Helps us see where Rollguard fits.

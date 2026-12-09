@@ -79,7 +79,7 @@ class Verifier:
         self.kind = "python" if any(self.project.glob("requirements*.txt")) else \
             "node" if (self.project / "package.json").exists() else \
             "python" if self._pyproject_deps() else "other"
-        self.venv = self.project / ".suture-venv"
+        self.venv = self.project / ".rollguard-venv"
         smoke = cfg["smoke"]
         dockerfile = self.project / smoke.get("dockerfile", "Dockerfile")
         want = smoke.get("enabled", "auto")
@@ -163,7 +163,7 @@ class Verifier:
             return None
         s = self.cfg["smoke"]
         t0 = time.perf_counter()
-        tag = f"suture-smoke:{uuid.uuid4().hex[:10]}"
+        tag = f"rollguard-smoke:{uuid.uuid4().hex[:10]}"
         build = _run("smoke-build", ["docker", "build", "-q", "-t", tag, "-f", s.get("dockerfile", "Dockerfile"), "."],
                      self.project, 1200)
         if not build.ok:

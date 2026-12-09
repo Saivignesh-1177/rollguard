@@ -1,12 +1,12 @@
 {
   "tool": {
-    "name": "suture",
+    "name": "rollguard",
     "version": "0.1.0"
   },
   "generated": "2026-12-07T17:47:48Z",
   "project": "docker-base-demo",
   "mode": "online",
-  "statement": "SUTURE is defensive remediation tooling. It contains no exploit code and does not attempt exploitation; 'reachable' means an import path exists, not that an attack was performed.",
+  "statement": "Rollguard is defensive remediation tooling. It contains no exploit code and does not attempt exploitation; 'reachable' means an import path exists, not that an attack was performed.",
   "summary": {
     "components": 12,
     "findings": 26,
@@ -87,7 +87,7 @@
         "Severity: CVSS base 9.8 (Critical) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H, 39 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 88.58% chance of exploitation activity in the next 30 days (higher than 100% of all scored CVEs), 35.0 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 91/100, P1: fix now."
       ],
       "fixed_in": [
@@ -135,7 +135,7 @@
         "Severity: CVSS base 9.8 (Critical) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H, 39 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 19.24% chance of exploitation activity in the next 30 days (higher than 97% of all scored CVEs), 33.7 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 90/100, P1: fix now."
       ],
       "fixed_in": [
@@ -183,7 +183,7 @@
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H, 30 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 73.19% chance of exploitation activity in the next 30 days (higher than 99% of all scored CVEs), 35.0 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 82/100, P1: fix now."
       ],
       "fixed_in": [
@@ -231,7 +231,7 @@
         "Severity: CVSS base 7.4 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:H, 30 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 48.08% chance of exploitation activity in the next 30 days (higher than 99% of all scored CVEs), 35.0 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 82/100, P1: fix now."
       ],
       "fixed_in": [
@@ -279,7 +279,7 @@
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H, 30 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 73.19% chance of exploitation activity in the next 30 days (higher than 99% of all scored CVEs), 35.0 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 82/100, P1: fix now."
       ],
       "fixed_in": [
@@ -327,7 +327,7 @@
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H, 30 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 28.80% chance of exploitation activity in the next 30 days (higher than 98% of all scored CVEs), 35.0 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 82/100, P1: fix now."
       ],
       "fixed_in": [
@@ -375,7 +375,7 @@
         "Severity: CVSS base 7.4 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:H, 30 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 61.76% chance of exploitation activity in the next 30 days (higher than 99% of all scored CVEs), 35.0 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 82/100, P1: fix now."
       ],
       "fixed_in": [
@@ -423,7 +423,7 @@
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H, 30 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 51.73% chance of exploitation activity in the next 30 days (higher than 99% of all scored CVEs), 35.0 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 82/100, P1: fix now."
       ],
       "fixed_in": [
@@ -471,7 +471,7 @@
         "Severity: CVSS base 5.9 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N, 24 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 23.51% chance of exploitation activity in the next 30 days (higher than 98% of all scored CVEs), 35.0 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 76/100, P1: fix now."
       ],
       "fixed_in": [
@@ -519,7 +519,7 @@
         "Severity: CVSS base 9.1 (Critical) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:H, 36 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 2.64% chance of exploitation activity in the next 30 days (higher than 86% of all scored CVEs), 4.6 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 58/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -567,7 +567,7 @@
         "Severity: CVSS base 8.8 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H, 35 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 3.52% chance of exploitation activity in the next 30 days (higher than 90% of all scored CVEs), 6.2 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 58/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -615,7 +615,7 @@
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H, 30 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 5.25% chance of exploitation activity in the next 30 days (higher than 93% of all scored CVEs), 9.2 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 56/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -663,7 +663,7 @@
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H, 30 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 3.98% chance of exploitation activity in the next 30 days (higher than 91% of all scored CVEs), 7.0 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 54/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -711,7 +711,7 @@
         "Severity: CVSS base 7.2 (High) computed from CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H, 29 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 2.76% chance of exploitation activity in the next 30 days (higher than 87% of all scored CVEs), 4.8 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 51/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -759,7 +759,7 @@
         "Severity: CVSS base 7.2 (High) computed from CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H, 29 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 2.79% chance of exploitation activity in the next 30 days (higher than 87% of all scored CVEs), 4.9 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 51/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -807,7 +807,7 @@
         "Severity: CVSS base 7.2 (High) computed from CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H, 29 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 3.09% chance of exploitation activity in the next 30 days (higher than 88% of all scored CVEs), 5.4 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 51/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -855,7 +855,7 @@
         "Severity: CVSS base 7.2 (High) computed from CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H, 29 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 2.79% chance of exploitation activity in the next 30 days (higher than 87% of all scored CVEs), 4.9 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 51/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -903,7 +903,7 @@
         "Severity: CVSS base 7.2 (High) computed from CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H, 29 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 2.76% chance of exploitation activity in the next 30 days (higher than 87% of all scored CVEs), 4.8 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 51/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -951,7 +951,7 @@
         "Severity: CVSS base 7.2 (High) computed from CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H, 29 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 2.76% chance of exploitation activity in the next 30 days (higher than 87% of all scored CVEs), 4.8 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 51/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -999,7 +999,7 @@
         "Severity: CVSS base 7.2 (High) computed from CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H, 29 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 2.79% chance of exploitation activity in the next 30 days (higher than 87% of all scored CVEs), 4.9 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 51/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -1047,7 +1047,7 @@
         "Severity: CVSS base 7.2 (High) computed from CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H, 29 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 2.76% chance of exploitation activity in the next 30 days (higher than 87% of all scored CVEs), 4.8 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 51/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -1095,7 +1095,7 @@
         "Severity: CVSS base 7.2 (High) computed from CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H, 29 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 2.21% chance of exploitation activity in the next 30 days (higher than 83% of all scored CVEs), 3.9 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 50/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -1143,7 +1143,7 @@
         "Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N, 21 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 4.94% chance of exploitation activity in the next 30 days (higher than 92% of all scored CVEs), 8.6 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 47/100, P2: fix in this cycle."
       ],
       "fixed_in": [
@@ -1191,7 +1191,7 @@
         "Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N, 21 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 1.77% chance of exploitation activity in the next 30 days (higher than 79% of all scored CVEs), 3.1 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 41/100, P3: schedule."
       ],
       "fixed_in": [
@@ -1239,7 +1239,7 @@
         "Severity: CVSS base 5.5 (Medium) computed from CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H, 22 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 0.41% chance of exploitation activity in the next 30 days (higher than 37% of all scored CVEs), 0.7 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 40/100, P3: schedule."
       ],
       "fixed_in": [
@@ -1287,7 +1287,7 @@
         "Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:L/I:N/A:H, 21 of 40 points.",
         "Exploitation: not in CISA KEV. EPSS gives a 0.63% chance of exploitation activity in the next 30 days (higher than 52% of all scored CVEs), 1.1 of 35 points.",
         "Reachability (unknown): operating system package in the container image; import scanning does not apply, 7 of 15 points.",
-        "Exposure: suture.json marks this service internet-facing, 10 of 10 points.",
+        "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 39/100, P3: schedule."
       ],
       "fixed_in": [
@@ -1320,7 +1320,7 @@
           }
         ],
         "fallback": null,
-        "diff": "--- a/Dockerfile\n+++ b/Dockerfile\n@@ -1,5 +1,5 @@\n # Old Alpine base on purpose: a SUTURE demo target.\n-FROM alpine:3.14.0\n+FROM alpine:3.14.10\n RUN apk add --no-cache busybox-extras \\\n     && mkdir -p /www && echo ok > /www/health\n EXPOSE 8080\n",
+        "diff": "--- a/Dockerfile\n+++ b/Dockerfile\n@@ -1,5 +1,5 @@\n # Old Alpine base on purpose: a Rollguard demo target.\n-FROM alpine:3.14.0\n+FROM alpine:3.14.10\n RUN apk add --no-cache busybox-extras \\\n     && mkdir -p /www && echo ok > /www/health\n EXPOSE 8080\n",
         "score": 91
       }
     ],
@@ -1366,7 +1366,7 @@
   },
   "apply": {
     "workspace_mode": "git",
-    "branch": "suture/remediate-20261207-114733",
+    "branch": "rollguard/remediate-20261207-114733",
     "baseline": {
       "ok": true,
       "steps": [
@@ -1421,7 +1421,7 @@
         "files": [
           "Dockerfile"
         ],
-        "diff": "--- a/Dockerfile\n+++ b/Dockerfile\n@@ -1,5 +1,5 @@\n # Old Alpine base on purpose: a SUTURE demo target.\n-FROM alpine:3.14.0\n+FROM alpine:3.14.10\n RUN apk add --no-cache busybox-extras \\\n     && mkdir -p /www && echo ok > /www/health\n EXPOSE 8080\n"
+        "diff": "--- a/Dockerfile\n+++ b/Dockerfile\n@@ -1,5 +1,5 @@\n # Old Alpine base on purpose: a Rollguard demo target.\n-FROM alpine:3.14.0\n+FROM alpine:3.14.10\n RUN apk add --no-cache busybox-extras \\\n     && mkdir -p /www && echo ok > /www/health\n EXPOSE 8080\n"
       }
     ],
     "written": [],

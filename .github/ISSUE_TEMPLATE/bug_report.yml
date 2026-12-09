@@ -1,5 +1,5 @@
 name: Bug report
-description: SUTURE did something the README or its own output says it should not.
+description: Rollguard did something the README or its own output says it should not.
 labels: [bug]
 body:
   - type: markdown

@@ -1,4 +1,4 @@
-"""Version parsing and comparison for the ecosystems SUTURE understands.
+"""Version parsing and comparison for the ecosystems Rollguard understands.
 
 Stdlib only. Each comparator returns -1, 0 or 1. They are tolerant: an
 unparseable version never raises, it sorts by a string fallback, because a

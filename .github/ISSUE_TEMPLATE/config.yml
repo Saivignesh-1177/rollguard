@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/Saivignesh-1177/suture/security/advisories/new
+    url: https://github.com/Saivignesh-1177/rollguard/security/advisories/new
     about: Private report through GitHub Security Advisories. Please do not open a public issue.
   - name: Questions and ideas
-    url: https://github.com/Saivignesh-1177/suture/discussions
-    about: Ask how SUTURE handles a case, or float an idea before opening an issue.
+    url: https://github.com/Saivignesh-1177/rollguard/discussions
+    about: Ask how Rollguard handles a case, or float an idea before opening an issue.

@@ -5,7 +5,7 @@
 ## How I checked it
 
 - [ ] `python -m unittest -v` passes (no network)
-- [ ] `python -m suture plan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` still runs
+- [ ] `python -m rollguard plan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` still runs
 - [ ] Re-recorded fixtures with `scripts/record_fixtures.py` (only if new requests were added)
 - [ ] README or docs updated where they quote changed output
 

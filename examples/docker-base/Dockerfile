@@ -1,4 +1,4 @@
-# Old Alpine base on purpose: a SUTURE demo target.
+# Old Alpine base on purpose: a Rollguard demo target.
 FROM alpine:3.14.0
 RUN apk add --no-cache busybox-extras \
     && mkdir -p /www && echo ok > /www/health

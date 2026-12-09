@@ -9,10 +9,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from suture import config, plan, report, vex
-from suture.cli import main
-from suture.net import Fetcher
-from suture.scan import run_scan
+from rollguard import config, plan, report, vex
+from rollguard.cli import main
+from rollguard.net import Fetcher
+from rollguard.scan import run_scan
 
 ROOT = Path(__file__).resolve().parents[1]
 EX = ROOT / "examples"

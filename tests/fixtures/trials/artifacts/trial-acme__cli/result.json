@@ -1,0 +1,4 @@
+{"schema": 1, "repo": "acme/cli", "ref": "trunk", "path": ".", "commit": "aaaaaaaaaabbbbbbbbbb", "rollguard_version": "0.2.0",
+ "python": "3.12.8", "steps": {"scan": {"exit": 0, "seconds": 1.2, "error": ""}, "plan": {"exit": 3, "seconds": 0.4, "error": "KeyError: 'requires_dist'"}},
+ "scan": {"components": 7, "findings": 2, "by_priority": {"P1": 0, "P2": 0, "P3": 1, "P4": 1}, "in_kev": 0, "notes": []},
+ "rollguard_errors": [{"step": "plan", "error": "KeyError: 'requires_dist'"}]}

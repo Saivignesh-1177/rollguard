@@ -1,8 +1,8 @@
 __pycache__/
 *.pyc
-.suture-venv/
-.suture-cache/
-suture-report/
+.rollguard-venv/
+.rollguard-cache/
+rollguard-report/
 node_modules/
 dist/
 build/
