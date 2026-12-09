@@ -13,6 +13,7 @@ DEFAULTS: dict = {
         "default_excludes": True, # leave out examples, docs, fixtures, vendored and package store directories
         "include": [],            # relative directories to scan although a default or "exclude" leaves them out
         "exclude": [],            # more directory names or relative paths to leave out
+        "count_excluded": True,   # count the advisories in directories left out, for the report's scope section
     },
     "test_command": None,         # list of argv; auto-detected when null
     "test_timeout": 1800,         # seconds the test command may run before the step fails
@@ -29,6 +30,8 @@ DEFAULTS: dict = {
     "behaviour_must_match": False,
     "install_requirements": None, # requirements files to install, in this order; null: the first
                                   # requirements*.txt in the root plus every one the plan changes
+    "subprojects": {},            # npm sub-project directory -> {"test_command": argv, "install": true}: how to
+                                  # verify a package.json that is not at the root of a Node project
     "constraints": {},            # package -> extra version specifier the fix must satisfy
     "policy": {
         "defer_unreachable_major": True,

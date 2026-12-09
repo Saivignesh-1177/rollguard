@@ -17,7 +17,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import sbom
+from . import sbom, versions
 from .dockerimg import docker_available
 
 TAIL = 1500
@@ -102,6 +102,7 @@ class Verifier:
             f"there is no {smoke.get('dockerfile', 'Dockerfile')}" if not dockerfile.exists() else
             "smoke.enabled is false" if want is False else "docker was not available or --no-docker was given")
         self.npm = shutil.which("npm") or "npm"
+        self.sub_tested: set[str] = set()   # sub-project directories whose own test command passed in the last run
         self.requirements = self._requirement_files(requirements or [])
         if self.requirements and self.kind == "other":
             self.kind = "python"
@@ -195,6 +196,87 @@ class Verifier:
                                    f"instead of {ch.target}; another constraint holds it there")
                     return last
         return last
+
+    # ------------------------------------------------------------- npm sub-projects
+    def npm_dir(self, ch) -> str | None:
+        """Directory of an npm change that the root install and tests do not cover, or None.
+
+        Apply installs and tests a package.json only at the root of a Node project. Any other one
+        (a frontend below a Python project, a second package of a Node project) is a sub-project:
+        its lock is regenerated in place and its own test command, when configured, verifies it.
+        """
+        if ch.ecosystem != "npm":
+            return None
+        d = Path(ch.source).parent.as_posix()
+        return None if (self.kind == "node" and d == ".") else d
+
+    def sub_config(self, d: str) -> dict:
+        subs = self.cfg.get("subprojects") or {}
+        return subs.get(d) or subs.get(d + "/") or {}
+
+    def sublocks(self, changes) -> list[StepResult]:
+        """Regenerate package-lock.json of every npm sub-project the changes edit, then run its tests.
+
+        `npm install --package-lock-only --ignore-scripts` rewrites the lock from the edited
+        package.json without creating node_modules and without running any lifecycle script. The new
+        lock must hold what the plan asked for, or the step fails and the group is rolled back. With
+        "subprojects": {"<dir>": {"test_command": [...]}} in rollguard.json the sub-project is then
+        installed with `npm ci --ignore-scripts` and that command runs in its directory; without it
+        nothing exercised the new lock and apply reports the group as applied, unverified.
+        """
+        self.sub_tested = set()
+        by_dir: dict[str, list] = {}
+        for ch in changes or []:
+            d = self.npm_dir(ch)
+            if d is not None and (self.project / d / "package-lock.json").is_file():
+                by_dir.setdefault(d, []).append(ch)
+        steps: list[StepResult] = []
+        env = {**os.environ, "npm_config_ignore_scripts": "true", "npm_config_audit": "false", "npm_config_fund": "false"}
+        quiet = ["--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"]
+        for d, chs in sorted(by_dir.items()):
+            where = self.project / d
+            lock = (Path(d) / "package-lock.json").as_posix()
+            if not shutil.which("npm"):
+                steps.append(StepResult("sublock", False, 0.0, f"npm is not installed, so {lock} cannot be regenerated "
+                                        f"to match the edited package.json; the change was not kept"))
+                return steps
+            r = _run("sublock", [self.npm, "install", "--package-lock-only", *quiet], where, 900, env=env)
+            r.detail = f"{lock}: {r.detail}"
+            steps.append(r)
+            if not r.ok:
+                return steps
+            have: dict[str, set] = {}
+            for c in sbom.parse_package_lock(where / "package-lock.json", self.project):
+                if c.version:
+                    have.setdefault(c.name, set()).add(c.version)
+            for ch in chs:
+                got = have.get(ch.package, set())
+                old = sorted(v for v in got if versions.compare("npm", v, ch.target) < 0)
+                if ch.mode == "override" and not old:
+                    continue
+                if ch.mode != "override" and any(versions.compare("npm", v, ch.target) >= 0 for v in got):
+                    continue
+                r.ok = False
+                r.detail = (f"npm regenerated {lock} but left {ch.package} at {', '.join(old) or 'no version'} "
+                            f"instead of {ch.target}")
+                return steps
+            sub = self.sub_config(d)
+            argv = sub.get("test_command")
+            if not argv:
+                continue
+            if sub.get("install", True):
+                r = _run("subinstall", [self.npm, "ci", *quiet], where, 900, env=env)
+                r.detail = f"{d}: {r.detail}"
+                steps.append(r)
+                if not r.ok:
+                    return steps
+            r = _run("subtests", self._expand([str(a) for a in argv]), where, self.test_timeout)
+            r.detail = f"{d}: {r.detail}"
+            steps.append(r)
+            if not r.ok:
+                return steps
+            self.sub_tested.add(d)
+        return steps
 
     @property
     def python(self) -> str:
@@ -399,6 +481,11 @@ class Verifier:
             r = step()
             if r is None:
                 continue
+            v.steps.append(r)
+            if not r.ok:
+                v.ok = False
+                return v
+        for r in self.sublocks(changes):
             v.steps.append(r)
             if not r.ok:
                 v.ok = False
