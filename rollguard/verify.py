@@ -17,7 +17,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import sbom
+from . import sbom, versions
 from .dockerimg import docker_available
 
 TAIL = 1500
@@ -102,6 +102,7 @@ class Verifier:
             f"there is no {smoke.get('dockerfile', 'Dockerfile')}" if not dockerfile.exists() else
             "smoke.enabled is false" if want is False else "docker was not available or --no-docker was given")
         self.npm = shutil.which("npm") or "npm"
+        self.sub_tested: set[str] = set()   # sub-project directories whose own test command passed in the last run
         self.requirements = self._requirement_files(requirements or [])
         if self.requirements and self.kind == "other":
             self.kind = "python"
@@ -162,6 +163,38 @@ class Verifier:
                  self.project, 300)
         return str(out) if r.ok else r
 
+    def relock_poetry(self, by_lock: dict[str, list]) -> StepResult:
+        """Regenerate poetry.lock with `poetry update --lock <packages>` and check every package moved far enough.
+
+        --lock rewrites only the lock file: nothing is installed. Poetry picks the newest version the
+        constraints in pyproject.toml allow, so the result can be newer than the planned target but
+        never outside what the project declares; a package left below the target fails the step.
+        """
+        poetry = shutil.which("poetry")
+        if not poetry:
+            return StepResult("relock", False, 0.0, "poetry is not installed, so poetry.lock cannot be regenerated")
+        last = None
+        for lock, chs in sorted(by_lock.items()):
+            names = list(dict.fromkeys(ch.package for ch in chs))
+            last = _run("relock", [poetry, "update", "--lock", "--no-interaction", *names], (self.project / lock).parent, 900)
+            if not last.ok:
+                return last
+            have: dict[str, set] = {}
+            for c in sbom.parse_poetry_lock(self.project / lock, self.project):
+                if c.version:
+                    have.setdefault(sbom.normalize_pypi(c.name), set()).add(c.version)
+            moved = []
+            for ch in chs:
+                got = have.get(sbom.normalize_pypi(ch.package), set())
+                if not got or any(versions.compare("PyPI", v, ch.target) < 0 for v in got):
+                    last.ok = False
+                    last.detail = (f"poetry update left {ch.package} at {', '.join(sorted(got)) or 'no version'} in {lock}, "
+                                   f"below {ch.target}; a constraint in pyproject.toml or of another package holds it there")
+                    return last
+                moved.append(f"{ch.package} {', '.join(sorted(got))}")
+            last.detail += f"; {lock} now has " + ", ".join(moved)
+        return last
+
     def relock(self, changes) -> StepResult | None:
         """Regenerate uv.lock for the changes that need it and check the lock moved where the plan said.
 
@@ -175,6 +208,11 @@ class Verifier:
                 by_lock.setdefault(lock, []).append(ch)
         if not by_lock:
             return None
+        poetry_locks = {lk: by_lock.pop(lk) for lk in sorted(by_lock) if Path(lk).name == "poetry.lock"}
+        if poetry_locks:
+            done = self.relock_poetry(poetry_locks)
+            if not done.ok or not by_lock:
+                return done
         uv = shutil.which("uv")
         if not uv:
             return StepResult("relock", False, 0.0, "uv is not installed, so uv.lock cannot be regenerated")
@@ -194,6 +232,39 @@ class Verifier:
                     last.detail = (f"uv lock left {ch.package} at {', '.join(sorted(got)) or 'no version'} in {lock} "
                                    f"instead of {ch.target}; another constraint holds it there")
                     return last
+        return last
+
+    def resolve(self, changes) -> StepResult | None:
+        """Ask pip's own resolver whether the pins of a coupled group fit together, before installing.
+
+        A dry run inside the project's virtual environment, one per requirements file the group
+        edits: nothing is installed. Only a refusal by the resolver fails the step. Any other
+        failure of the dry run (an old pip without --dry-run, a build that needs system packages)
+        proves nothing about the pins, so the step passes as inconclusive and install and the
+        tests decide, as they do for every group.
+        """
+        files = sorted({site["source"] for ch in changes or [] if ch.ecosystem == "PyPI"
+                        for site in [{"source": ch.source}, *ch.also]
+                        if Path(site["source"]).name.startswith("requirements") and site["source"].endswith(".txt")})
+        if self.kind != "python" or not files:
+            return None
+        bad = self.ensure_venv()
+        if bad is not None:
+            return bad
+        total, last = 0.0, None
+        for f in files:
+            last = _run("resolve", [self.python, "-m", "pip", "install", "--dry-run", "-q", "--disable-pip-version-check",
+                                    "--no-input", "-r", f], self.project, 900)
+            total += last.seconds
+            if not last.ok:
+                refused = [ln.strip() for ln in last.output.splitlines()
+                           if "conflicting dependencies" in ln or "ResolutionImpossible" in ln]
+                if refused:
+                    last.detail = f"pip's resolver refuses the pins in {f}: {refused[0][:300]}"
+                    break
+                last.ok = True
+                last.detail = f"inconclusive for {f} ({last.detail}); left to install and tests"
+        last.seconds = round(total, 2)
         return last
 
     @property
@@ -248,6 +319,87 @@ class Verifier:
             if bad is not None:
                 raise IsolationError(bad.detail)
         return [self.python if a == "{python}" else self.npm if a == "{npm}" else a for a in argv]
+
+    # ------------------------------------------------------------- npm sub-projects
+    def npm_dir(self, ch) -> str | None:
+        """Directory of an npm change that the root install and tests do not cover, or None.
+
+        Apply installs and tests a package.json only at the root of a Node project. Any other one
+        (a frontend below a Python project, a second package of a Node project) is a sub-project:
+        its lock is regenerated in place and its own test command, when configured, verifies it.
+        """
+        if ch.ecosystem != "npm":
+            return None
+        d = Path(ch.source).parent.as_posix()
+        return None if (self.kind == "node" and d == ".") else d
+
+    def sub_config(self, d: str) -> dict:
+        subs = self.cfg.get("subprojects") or {}
+        return subs.get(d) or subs.get(d + "/") or {}
+
+    def sublocks(self, changes) -> list[StepResult]:
+        """Regenerate package-lock.json of every npm sub-project the changes edit, then run its tests.
+
+        `npm install --package-lock-only --ignore-scripts` rewrites the lock from the edited
+        package.json without creating node_modules and without running any lifecycle script. The new
+        lock must hold what the plan asked for, or the step fails and the group is rolled back. With
+        "subprojects": {"<dir>": {"test_command": [...]}} in rollguard.json the sub-project is then
+        installed with `npm ci --ignore-scripts` and that command runs in its directory; without it
+        nothing exercised the new lock and apply reports the group as applied, unverified.
+        """
+        self.sub_tested = set()
+        by_dir: dict[str, list] = {}
+        for ch in changes or []:
+            d = self.npm_dir(ch)
+            if d is not None and (self.project / d / "package-lock.json").is_file():
+                by_dir.setdefault(d, []).append(ch)
+        steps: list[StepResult] = []
+        env = {**os.environ, "npm_config_ignore_scripts": "true", "npm_config_audit": "false", "npm_config_fund": "false"}
+        quiet = ["--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"]
+        for d, chs in sorted(by_dir.items()):
+            where = self.project / d
+            lock = (Path(d) / "package-lock.json").as_posix()
+            if not shutil.which("npm"):
+                steps.append(StepResult("sublock", False, 0.0, f"npm is not installed, so {lock} cannot be regenerated "
+                                        f"to match the edited package.json; the change was not kept"))
+                return steps
+            r = _run("sublock", [self.npm, "install", "--package-lock-only", *quiet], where, 900, env=env)
+            r.detail = f"{lock}: {r.detail}"
+            steps.append(r)
+            if not r.ok:
+                return steps
+            have: dict[str, set] = {}
+            for c in sbom.parse_package_lock(where / "package-lock.json", self.project):
+                if c.version:
+                    have.setdefault(c.name, set()).add(c.version)
+            for ch in chs:
+                got = have.get(ch.package, set())
+                old = sorted(v for v in got if versions.compare("npm", v, ch.target) < 0)
+                if ch.mode == "override" and not old:
+                    continue
+                if ch.mode != "override" and any(versions.compare("npm", v, ch.target) >= 0 for v in got):
+                    continue
+                r.ok = False
+                r.detail = (f"npm regenerated {lock} but left {ch.package} at {', '.join(old) or 'no version'} "
+                            f"instead of {ch.target}")
+                return steps
+            sub = self.sub_config(d)
+            argv = sub.get("test_command")
+            if not argv:
+                continue
+            if sub.get("install", True):
+                r = _run("subinstall", [self.npm, "ci", *quiet], where, 900, env=env)
+                r.detail = f"{d}: {r.detail}"
+                steps.append(r)
+                if not r.ok:
+                    return steps
+            r = _run("subtests", self._expand([str(a) for a in argv]), where, self.test_timeout)
+            r.detail = f"{d}: {r.detail}"
+            steps.append(r)
+            if not r.ok:
+                return steps
+            self.sub_tested.add(d)
+        return steps
 
     # ------------------------------------------------------------- steps
     def install(self) -> StepResult | None:
@@ -387,12 +539,27 @@ class Verifier:
             subprocess.run(["docker", "rmi", "-f", tag], capture_output=True, timeout=120)
 
     # ------------------------------------------------------------- all together
-    def run(self, baseline_behaviour: str | None = None, with_smoke: bool = True, changes=None) -> Verification:
+    def run(self, baseline_behaviour: str | None = None, with_smoke: bool = True, changes=None,
+            resolve: bool = False) -> Verification:
         v = Verification(ok=True)
+        if resolve:
+            fit = self.resolve(changes)
+            if fit is not None:
+                v.steps.append(fit)
+                if not fit.ok:
+                    v.ok = False
+                    return v
         lock = self.relock(changes or [])
         if lock is not None:
             v.steps.append(lock)
             if not lock.ok:
+                v.ok = False
+                return v
+        # sub-project locks before the root install and tests: npm refusing a lock is found in seconds,
+        # and a failure anywhere still rolls the whole group back
+        for r in self.sublocks(changes):
+            v.steps.append(r)
+            if not r.ok:
                 v.ok = False
                 return v
         for step in (self.install, self.tests):

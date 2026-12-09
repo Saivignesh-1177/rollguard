@@ -34,6 +34,14 @@ def _common(p: argparse.ArgumentParser, optional_path: bool = False) -> None:
     p.add_argument("--include", action="append", default=[], metavar="DIR",
                    help="scan this directory although it is left out by default (examples, docs, fixtures, "
                         "vendored code); repeatable, relative to the project")
+    p.add_argument("--dev-major", action="store_true",
+                   help="plan major upgrades of packages nothing imports (test runners, linters, build tools) as "
+                        "their own risky groups, verified by the tests and rolled back on failure, in place of "
+                        "deferring them by policy")
+    p.add_argument("--transitive-major", action="store_true",
+                   help="override transitive npm packages to a clean version in a newer major line when none "
+                        "exists in their own, as one risky group per package.json: npm has to accept the lock, "
+                        "the tests decide, and a failure rolls it back")
     p.add_argument("--no-default-excludes", action="store_true",
                    help="scan every directory; only .git, node_modules, virtualenvs and build output are skipped")
 
@@ -44,6 +52,10 @@ def _scan(a):
     cfg["scan"]["include"] = list(cfg["scan"].get("include") or []) + list(a.include)
     if a.no_default_excludes:
         cfg["scan"]["default_excludes"] = False
+    if a.dev_major:
+        cfg["policy"]["dev_major"] = True
+    if a.transitive_major:
+        cfg["policy"]["transitive_major"] = True
     fetcher = Fetcher(a.cache or default_cache(), offline=a.offline)
     res = run_scan(root, cfg, fetcher, osv_db=a.osv_db, use_syft=False if a.no_syft else None,
                    scan_images=False if a.no_images else None)
@@ -96,7 +108,9 @@ def cmd_quickstart(a) -> int:
         pinned = sum(1 for c in comps if c.version)
         print(f"  {src}: {len(comps)} entries, {pinned} pinned")
     for d, files in sorted(res.excluded.items()):
-        print(f"  left out: {d}/ ({len(files)} manifest file(s)); --include {d} scans it")
+        n = res.excluded_advisories.get(d)
+        print(f"  left out: {d}/ ({len(files)} manifest file(s)"
+              + (f", {n} advisories not counted below" if n is not None else "") + f"); --include {d} scans it")
     unpinned = sum(1 for c in res.components if c.ecosystem != "docker" and not c.version)
     if unpinned:
         print(f"  {unpinned} entries have no exact version and cannot be matched to advisories")
@@ -143,6 +157,10 @@ def cmd_apply(a) -> int:
     root, cfg, fetcher, res = _scan(a)
     if a.test_timeout:
         cfg["test_timeout"] = a.test_timeout
+    if a.no_split:
+        cfg["retry"]["split"] = False
+    if a.split_attempts is not None:
+        cfg["retry"]["max_attempts"] = a.split_attempts
     p = planmod.build_plan(res, fetcher)
     print(f"scan: {len(res.findings)} findings in {res.seconds}s; plan: {len(p.groups)} groups, {len(p.deferred)} deferred")
     print(planmod.plan_text(p))
@@ -151,14 +169,14 @@ def cmd_apply(a) -> int:
     def after(project: Path):
         print("rescanning the remediated workspace")
         residual_box["r"] = run_scan(project, cfg, fetcher, osv_db=a.osv_db, use_syft=False if a.no_syft else None,
-                                     scan_images=False if a.no_images else None)
+                                     scan_images=False if a.no_images else None, count_excluded=False)
 
     def followup(project: Path, n: int):
         if not any(c.ecosystem == "npm" for c in res.components):
             return []
-        mid = run_scan(project, cfg, fetcher, osv_db=a.osv_db, use_syft=False if a.no_syft else None, scan_images=False)
-        g = planmod.build_override_group(mid, fetcher, f"G{n}")
-        return [g] if g else []
+        mid = run_scan(project, cfg, fetcher, osv_db=a.osv_db, use_syft=False if a.no_syft else None, scan_images=False,
+                       count_excluded=False)
+        return planmod.build_override_groups(mid, fetcher, n)
 
     applied = run_apply(root, cfg, p, write=a.write, prefer_git=not a.no_git, keep=a.keep, after=after,
                         use_docker=False if a.no_docker else None, followup=followup)
@@ -167,6 +185,7 @@ def cmd_apply(a) -> int:
     s = ev["summary"]
     print(f"found {s['findings']}, groups kept {s.get('groups_kept', 0)}, "
           f"applied unverified {s.get('groups_unverified', 0)}, rolled back {s.get('groups_rolled_back', 0)}, "
+          + (f"split {s['groups_split']}, " if s.get("groups_split") else "") +
           f"fixed {s.get('findings_fixed', 'n/a')}, remaining {s.get('findings_remaining', 'n/a')}, "
           f"scan {s['scan_seconds']}s, apply {s.get('apply_seconds', 0)}s")
     print(f"report: {a.out_dir}/report.md")
@@ -219,6 +238,11 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--no-docker", action="store_true", help="skip container smoke checks")
     x.add_argument("--test-timeout", type=int, default=None, metavar="SECONDS",
                    help='seconds the test command may run (default 1800, or "test_timeout" in rollguard.json)')
+    x.add_argument("--no-split", action="store_true",
+                   help="roll a failed group back whole; do not retry its packages one by one")
+    x.add_argument("--split-attempts", type=int, default=None, metavar="N",
+                   help='verification runs spent retrying the members of one failed group (default 8, or '
+                        '"retry.max_attempts" in rollguard.json)')
     x.set_defaults(fn=cmd_apply)
 
     d = sub.add_parser("db", help="download OSV ecosystem exports for offline use")

@@ -13,6 +13,7 @@ DEFAULTS: dict = {
         "default_excludes": True, # leave out examples, docs, fixtures, vendored and package store directories
         "include": [],            # relative directories to scan although a default or "exclude" leaves them out
         "exclude": [],            # more directory names or relative paths to leave out
+        "count_excluded": True,   # count the advisories in directories left out, for the report's scope section
     },
     "test_command": None,         # list of argv; auto-detected when null
     "test_timeout": 1800,         # seconds the test command may run before the step fails
@@ -25,14 +26,27 @@ DEFAULTS: dict = {
         "expect_status": 200,
         "timeout": 60,
     },
+    "retry": {                    # a group of several packages that fails is split and its members retried
+        "split": True,
+        "max_attempts": 8,        # verification runs spent on retries, per failed group
+        "max_seconds": 1800,      # no new retry starts after this many seconds, per failed group
+    },
     "behaviour_command": None,    # argv whose stdout is compared before and after each change
     "behaviour_must_match": False,
     "install_requirements": None, # requirements files to install, in this order; null: the first
                                   # requirements*.txt in the root plus every one the plan changes
+    "subprojects": {},            # npm sub-project directory -> {"test_command": argv, "install": true}: how to
+                                  # verify a package.json that is not at the root of a Node project
     "constraints": {},            # package -> extra version specifier the fix must satisfy
     "policy": {
         "defer_unreachable_major": True,
+        "dev_major": False,       # plan majors of packages nothing imports (test runners, linters, build tools)
+                                  # as their own risky "dev-major" groups in place of deferring them
+        "transitive_major": False,  # plan npm overrides that are a major jump for a transitive package, as
+                                  # their own risky "transitive-major" group per package.json
         "allow_major": True,
+        "co_upgrade": True,       # move the pins a fix depends on, or is blocked by, in the same group
+        "co_upgrade_max": 4,      # most pins one such group may move, the fixed package included
         "scan_images": True,
         "allow_image_line_change": False,   # plan a base image move to a newer release line (3.12 -> 3.15) as risky
     },

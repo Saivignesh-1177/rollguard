@@ -28,7 +28,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import dockerimg, osv, registry, versions
+from . import coupgrade, dockerimg, osv, registry, versions
 from .net import Fetcher
 from .sbom import normalize_pypi
 from .scan import ScanResult
@@ -47,11 +47,15 @@ class Change:
     remaining: list[str]
     reason: str
     relock: list[str] = field(default_factory=list)   # uv.lock files to regenerate with `uv lock` after the edit
+    partial: dict = field(default_factory=dict)       # when `remaining` is not empty: {"next_version", "bump",
+                                                      # "why_not"}, the next version that clears them (see partial_fix)
     spec: str = ""
     mode: str = "pin"              # pin: edit the declared version; override: npm "overrides" entry;
                                    # arg: edit the default of the Dockerfile ARG a FROM line takes its tag from
     also: list[dict] = field(default_factory=list)   # other {"source", "line"} pinning the same version
     arg: str = ""                  # mode "arg": the new "NAME=value"; `spec` holds the old one
+    lane: str = ""                 # "dev-major": a major upgrade of a package nothing imports, planned on request;
+                                   # "transitive-major": an npm override across a major line, planned on request
 
 
 @dataclass
@@ -59,12 +63,14 @@ class Group:
     id: str
     title: str
     risk: str                      # low | risky
-    kind: str                      # deps | base-image
+    kind: str                      # deps | base-image | dev-major | transitive-major (opt-in lanes, see DEV_MAJOR
+                                   # and TRANSITIVE_MAJOR)
     changes: list[Change]
     fallback: "Group | None" = None
     diff: str = ""
     score: int = 0
     verified_by: str = "tests"     # tests | smoke | none: what in apply can exercise this change (see unverified_note)
+    coupled: bool = False          # the changes only work together: applied, verified and rolled back as one unit
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -80,6 +86,23 @@ class Plan:
 
     def to_dict(self) -> dict:
         return {"groups": [g.to_dict() for g in self.groups], "deferred": self.deferred, "notes": self.notes}
+
+
+DEV_MAJOR = ("dev-major lane: the import scan found no path from the application's code to this package, which is "
+             "what linters, test runners and build tools look like, so a major upgrade cannot break an application "
+             "import. It is still a major upgrade: it is planned only on request (policy.dev_major or --dev-major), "
+             "in its own risky group, and it is kept only if the project's install and tests pass with it; a "
+             "failure rolls it back like any other group")
+
+
+TRANSITIVE_MAJOR = ("transitive-major lane: a package the project does not declare itself, whose only version clear of "
+                    "its advisories is a major jump from an installed copy. An npm override forces that version on "
+                    "every package that pulls it in, outside the range they declare, so a parent written for the old "
+                    "major can break. It is planned only on request (policy.transitive_major or --transitive-major), "
+                    "in its own risky group per package.json. npm regenerates the lock with scripts disabled and has "
+                    "to accept the override; the root project's tests, or the sub-project's configured test command, "
+                    "then decide. A failure rolls the group back, and without a command that exercises the lock it "
+                    "is reported as applied, unverified")
 
 
 # ------------------------------------------------------------------ version selection
@@ -125,6 +148,44 @@ def choose_target(eco: str, name: str, current: str, recs: list[dict], published
             out["fallback"] = best
         out["major_line"] = cur_major[0]
     return out
+
+
+def partial_fix(eco: str, name: str, current: str, target: str, recs: list[dict], published: list[str] | None,
+                specs: list[str], notes: list[str]) -> dict:
+    """For a target that leaves advisories open: the next version that clears them, and why it was not chosen.
+
+    {"next_version": lowest version newer than `target` that no advisory covers, or "" when none is
+    published; "bump": its jump from the current version; "why_not": the reason in words}.
+    """
+    free = choose_target(eco, name, target, recs, published, [])
+    nxt = free["full"]
+    if not nxt:
+        return {"next_version": "", "bump": "", "why_not": "no published version clears them yet"}
+    bump = versions.bump_kind(eco, current, nxt)
+    if not _ok_constraints(eco, nxt, specs):
+        held = [n for n in notes if n] or ["a constraint in rollguard.json"]
+        why = "another pin or a declared constraint forbids it (" + "; ".join(held[:3]) + ")"
+    elif bump == "major":
+        why = "it is a major upgrade, which is planned as its own risky group or deferred by policy"
+    else:
+        why = "it was not selected by the planner"
+    return {"next_version": nxt, "bump": bump, "why_not": why}
+
+
+def partial_text(c) -> str:
+    """One sentence for a change (object or dict) that leaves advisories open; "" for a full fix."""
+    get = c.get if isinstance(c, dict) else lambda k, d=None: getattr(c, k, d)
+    left, p = get("remaining") or [], get("partial") or {}
+    if not left:
+        return ""
+    nxt = (f"the next version that clears {'it' if len(left) == 1 else 'them'} is {p['next_version']} "
+           f"({p['bump']} from {get('current')}); not chosen because {p['why_not']}") if p.get("next_version") else \
+        (p.get("why_not") or "no version that clears them is known")
+    return f"partial fix: {get('target')} still has {', '.join(left)}; {nxt}"
+
+
+def poetry_available() -> bool:
+    return shutil.which("poetry") is not None
 
 
 # ------------------------------------------------------------------ edits
@@ -367,6 +428,15 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             for dep, spec in registry.pypi_requires_specs(fetcher, c.name, c.version).items():
                 py_specs.setdefault(dep, []).append((f"{c.name} {c.version}", spec))
 
+    # exact pins a co-upgrade may edit: declared by hand in a file, not entries of a generated lock
+    pins: dict[str, list] = {}
+    for c in registry_components:
+        if c.ecosystem == "PyPI" and c.version and c.direct and c.line and c.kind == "package" \
+                and Path(c.source).name not in ("uv.lock", "poetry.lock"):
+            pins.setdefault(normalize_pypi(c.name), []).append(c)
+    blocked: list[dict] = []      # fixes no single pin move reaches; tried as co-upgrades after the loop
+    leads: dict[int, dict] = {}   # id(planned Change) -> what the co-upgrade pass needs to know about it
+
     low: dict[str, list[Change]] = {}
     risky: list[tuple[Change, Change | None, int]] = []
     images: list[tuple[Change, int]] = []
@@ -385,17 +455,16 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         lock = Path(source).name if Path(source).name in ("uv.lock", "poetry.lock") else ""
         origin = "a direct dependency of the project" if c.direct else \
             f"pulled in by {', '.join(c.parents[:3])}" if c.parents else "no parent recorded"
-        if lock == "poetry.lock":
+        if lock == "poetry.lock" and not poetry_available():
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
-                                  "reason": f"locked in {source} ({origin}); Rollguard does not regenerate Poetry "
-                                            f"locks, so run `poetry update {name}` after raising the constraint that "
-                                            f"holds it"})
+                                  "reason": f"locked in {source} ({origin}); the fix is `poetry update --lock {name}`, and "
+                                            f"poetry is not installed here, so the lock cannot be regenerated; run it "
+                                            f"yourself after raising the constraint that holds the package, if one does"})
             continue
-        if not c.direct and lock != "uv.lock":
-            how = "re-checked after direct bumps, pinned with npm overrides if it survives them" if eco == "npm" \
-                else "not declared in a file Rollguard edits, so upgrade the package that pulls it in"
-            plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
-                                  "reason": f"transitive dependency ({origin}); {how}"})
+        if not c.direct and not lock:
+            why = transitive_npm_reason(scan, fetcher, source, name, origin) if eco == "npm" else \
+                f"transitive dependency ({origin}); not declared in a file Rollguard edits, so upgrade the package that pulls it in"
+            plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source, "reason": why})
             continue
         recs = scan.advisories.get(f"{eco}|{name}", [])
         published = registry.pypi_versions(fetcher, name) if eco == "PyPI" else \
@@ -404,6 +473,10 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         notes_c = []
         if eco == "PyPI":
             for who, spec in py_specs.get(normalize_pypi(name), []):
+                if spec and not versions.pep440_satisfies(ver, spec):
+                    # the current pin already breaks it, so that dependent is not installed next to this
+                    # pin (another requirements file); it cannot be what holds the upgrade back
+                    continue
                 specs.append(spec)
                 notes_c.append(f"{who} requires {name}{spec or ' (any)'}")
         for decl in c.source_specs:
@@ -411,22 +484,40 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             specs.append(decl["spec"])
             notes_c.append(f"{decl['source']}:{decl['line']} declares {name}{decl['spec']}, and {source} is generated from it")
         pick = choose_target(eco, name, ver, recs, published, specs)
-        if not pick["full"] and not pick["fallback"]:
-            plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
-                                  "reason": "no released version clears these advisories within the constraints"
-                                            + (f" ({'; '.join(notes_c)})" if notes_c else "")})
-            continue
         reachable = any(f.reach["status"] != "not-imported" for f in fs)
+        if not pick["full"] and not pick["fallback"]:
+            why = "no released version clears these advisories within the constraints" \
+                  + (f" ({'; '.join(notes_c)})" if notes_c else "")
+            entry = {"package": name, "version": ver, "findings": ids, "source": source, "reason": why}
+            own = [cfg.get("constraints", {}).get(name, "")] + [d["spec"] for d in c.source_specs]
+            free = choose_target(eco, name, ver, recs, published, own) if eco == "PyPI" and not lock else {}
+            if (free.get("full") or free.get("fallback")) and cfg["policy"].get("co_upgrade", True):
+                blocked.append({"entry": entry, "comp": c, "recs": recs, "before": free["before"], "top": top,
+                                "target": free["full"] or free["fallback"], "reachable": reachable})
+            else:
+                plan.deferred.append(entry)
+            continue
 
         def mk(target, why):
             left = _affecting(recs, eco, name, target)
             return Change(ecosystem=eco, package=name, source=source, line=c.line, current=ver, target=target,
                           bump=versions.bump_kind(eco, ver, target),
+                          partial=partial_fix(eco, name, ver, target, recs, published, specs, notes_c) if left else {},
                           clears=sorted(set(pick["before"]) - set(left)), remaining=left, reason=why, spec=c.spec,
                           also=list(c.also_declared), mode="lock" if lock else "pin",
                           relock=[source] if lock else [])
 
-        if lock and not uv_available():
+        if lock == "poetry.lock" and pick["full"] and versions.bump_kind(eco, ver, pick["full"]) == "major":
+            # `poetry update` stays inside the constraint pyproject.toml declares, and a major is outside a caret
+            # constraint: only the best version in the current major line can be reached without editing it
+            if not pick["fallback"]:
+                plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
+                                      "reason": f"locked in {source} ({origin}); the fix needs a major upgrade to "
+                                                f"{pick['full']}, which `poetry update` does not make: raise the "
+                                                f"constraint in pyproject.toml, then run `poetry update {name}`"})
+                continue
+            pick = {**pick, "full": None}
+        if lock == "uv.lock" and not uv_available():
             plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
                                   "reason": f"locked in {source} ({origin}); the fix is `uv lock --upgrade-package "
                                             f"{name}=={pick['full'] or pick['fallback']}`"
@@ -443,6 +534,10 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             if ch.bump == "major":
                 if not cfg["policy"].get("allow_major", True):
                     target = None
+                elif not reachable and cfg["policy"].get("defer_unreachable_major", True) \
+                        and cfg["policy"].get("dev_major", False):
+                    ch.lane = "dev-major"
+                    ch.reason += "; major upgrade of a package nothing imports, tried in the opt-in dev-major lane"
                 elif not reachable and cfg["policy"].get("defer_unreachable_major", True):
                     plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
                                           "reason": f"fix needs a major upgrade to {pick['full']} and the import scan found no "
@@ -453,6 +548,8 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
                 risky.append((ch, fb, top))
             else:
                 low.setdefault(source, []).append(ch)
+            if eco == "PyPI" and not lock:
+                leads[id(ch)] = {"change": ch, "top": top, "reachable": reachable}
         else:
             ch = mk(pick["fallback"], "no version clears every advisory; this one clears the most without a major upgrade")
             low.setdefault(source, []).append(ch) if ch.bump != "major" else risky.append((ch, None, top))
@@ -523,6 +620,16 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             plan.deferred.append({"package": c.name, "version": c.version, "findings": [f.id for f in os_findings],
                                   "source": c.source, "reason": "no newer tag found in the same family"})
 
+    coupled = []
+    if cfg["policy"].get("co_upgrade", True):
+        try:
+            coupled = co_upgrade(plan, scan, fetcher, pins, blocked, leads, low, risky)
+        except Exception as e:  # noqa: BLE001 - an optional pass must not take the whole plan down with it
+            done = {id(d) for d in plan.deferred}
+            plan.deferred += [b["entry"] for b in blocked if id(b["entry"]) not in done]
+            plan.notes.append(f"co-upgrade pass failed ({type(e).__name__}: {e}); the fixes it would have planned "
+                              f"together with other pins stay as they were, planned alone or deferred")
+
     # A pin in pyproject.toml is the input of the uv.lock next to it. Editing one without
     # regenerating the other leaves them disagreeing, so the lock is regenerated in the same group,
     # and a change that cannot do that (no uv) is not planned at all.
@@ -533,7 +640,8 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
                 return lk
         return ""
 
-    planned = [ch for chs in low.values() for ch in chs] + [x for ch, fb, _ in risky for x in (ch, fb) if x]
+    planned = [ch for chs in low.values() for ch in chs] + [x for ch, fb, _ in risky for x in (ch, fb) if x] \
+        + [x for cg in coupled for x in cg["changes"] + cg["fallback"]]
     twins: dict[tuple, list[Change]] = {}
     for ch in planned:
         if ch.mode == "lock":
@@ -559,6 +667,7 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         low = {src: [ch for ch in chs if id(ch) not in drop] for src, chs in low.items()}
         low = {src: chs for src, chs in low.items() if chs}
         risky = [(ch, fb if fb and id(fb) not in drop else None, top) for ch, fb, top in risky if id(ch) not in drop]
+        coupled = [cg for cg in coupled if not any(id(ch) in drop for ch in cg["changes"])]   # all of a set or none
 
     # assemble groups
     n = 0
@@ -568,23 +677,40 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         g = Group(id=f"G{n}", title=f"patch/minor bumps in {manifest}", risk="low", kind="deps", changes=chs,
                   score=max((f.score for f in scan.findings if f.source == source and f.package in {c.package for c in chs}), default=0))
         plan.groups.append(g)
+    for cg in coupled:
+        n += 1
+        chs = cg["changes"]
+        major = any(ch.bump == "major" for ch in chs)
+        g = Group(id=f"G{n}", title="co-upgrade " + " + ".join(f"{c.package} {c.current} -> {c.target}" for c in chs)
+                  + f" (coupled: {cg['why']})", risk="risky" if major else "low", kind="deps", changes=chs,
+                  score=cg["top"], coupled=True)
+        if cg["fallback"]:
+            g.fallback = Group(id=f"G{n}b", title="fallback " + " + ".join(
+                f"{c.package} {c.current} -> {c.target}" for c in cg["fallback"]), risk="low", kind="deps",
+                changes=cg["fallback"], score=cg["top"])
+        plan.groups.append(g)
     for ch, top in images:
         n += 1
         plan.groups.append(Group(id=f"G{n}", title=f"base image {ch.package}:{ch.current} -> {ch.target}"
                                  + (" (release line change)" if ch.bump == "major" else ""),
                                  risk="risky" if ch.bump == "major" else "low", kind="base-image", changes=[ch],
                                  score=top))
-    for members, why in couple_risky(risky, fetcher):
+    sets = couple_risky(risky, fetcher)
+    # the dev-major lane goes last, so changes to what the application imports are settled before the tooling moves
+    sets = [x for x in sets if not all(m[0].lane for m in x[0])] + [x for x in sets if all(m[0].lane for m in x[0])]
+    for members, why in sets:
         n += 1
         chs = [m[0] for m in members]
         fbs = [m[1] for m in members if m[1]]
         top = max(m[2] for m in members)
         title = "major upgrade " + " + ".join(f"{c.package} {c.current} -> {c.target}" for c in chs)
         g = Group(id=f"G{n}", title=title + (f" (coupled: {why})" if why else ""), risk="risky", kind="deps",
-                  changes=chs, score=top)
+                  changes=chs, score=top, coupled=bool(why))
         if fbs:
             g.fallback = Group(id=f"G{n}b", title="fallback " + " + ".join(
                 f"{c.package} {c.current} -> {c.target}" for c in fbs), risk="low", kind="deps", changes=fbs, score=top)
+        if all(c.lane == "dev-major" for c in chs):
+            g.kind, g.title = "dev-major", "dev-major " + g.title[len("major "):]
         plan.groups.append(g)
     for g in plan.groups:
         g.diff = unified_diff(root, render(root, g.changes))
@@ -595,6 +721,147 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
     return plan
 
 
+def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, blocked: list, leads: dict,
+               low: dict, risky: list) -> list[dict]:
+    """Plan fixes that need other pins to move with them as coupled sets (see coupgrade.py).
+
+    Looks at every fix another pin's constraint blocked, and at every planned PyPI change whose target
+    requires more than another pin gives. A set is one group in apply: installed, tested and rolled
+    back together, low risk when every jump is a patch or minor and risky when any is a major. A
+    planned change that becomes part of a set is taken out of its own group. Without a solution
+    the fix is deferred with the constraint that blocks it.
+    """
+    cfg = scan.config
+    policy = cfg["policy"]
+    root = Path(scan.root)
+    pin_versions = {n: {c.version for c in cs} for n, cs in pins.items()}
+    extra = {normalize_pypi(k): [v] for k, v in (cfg.get("constraints") or {}).items() if v}
+    max_set = int(policy.get("co_upgrade_max", coupgrade.MAX_SET))
+    out: list[dict] = []
+    claimed: dict[str, int] = {}
+
+    def planned_for(comp):
+        for src, chs in low.items():
+            for ch in chs:
+                if (ch.source, ch.package, ch.current) == (comp.source, comp.name, comp.version):
+                    return ch
+        for ch, _, _ in risky:
+            if (ch.source, ch.package, ch.current) == (comp.source, comp.name, comp.version):
+                return ch
+        return None
+
+    def take_out(ch) -> "Change | None":
+        """Remove a planned change from its own group; returns its fallback when it had one."""
+        for src in list(low):
+            low[src] = [x for x in low[src] if x is not ch]
+            if not low[src]:
+                del low[src]
+        leads.pop(id(ch), None)
+        fb = next((f for c, f, _ in risky if c is ch), None)
+        risky[:] = [r for r in risky if r[0] is not ch]
+        return fb
+
+    def companion(comp, target: str, why: str) -> Change:
+        recs = scan.advisories.get(f"PyPI|{comp.name}", [])
+        before = _affecting(recs, "PyPI", comp.name, comp.version)
+        left = _affecting(recs, "PyPI", comp.name, target)
+        return Change(ecosystem="PyPI", package=comp.name, source=comp.source, line=comp.line, current=comp.version,
+                      target=target, bump=versions.bump_kind("PyPI", comp.version, target),
+                      clears=sorted(set(before) - set(left)), remaining=left, spec=comp.spec,
+                      also=list(comp.also_declared),
+                      reason=f"moves with the fix it is coupled to: {why}")
+
+    items = [{"kind": "blocked", **b} for b in blocked] + \
+            [{"kind": "planned", **x} for x in sorted(leads.values(), key=lambda x: (x["change"].source, x["change"].package))]
+    items.sort(key=lambda x: -x["top"])
+    for it in items:
+        if it["kind"] == "planned":
+            lead = it["change"]
+            if not any(lead is ch for chs in low.values() for ch in chs) and not any(lead is r[0] for r in risky):
+                continue   # already moved into an earlier set as a companion
+            name, target = lead.package, lead.target
+        else:
+            comp = it["comp"]
+            name, target = comp.name, it["target"]
+        me = normalize_pypi(name)
+
+        def defer(why: str) -> None:
+            if it["kind"] == "blocked":
+                it["entry"]["reason"] += f"; co-upgrade not possible: {why}"
+                plan.deferred.append(it["entry"])
+
+        moves, blocker = coupgrade.solve(fetcher, pin_versions, name, target, max_set, extra)
+        if moves is None:
+            defer(blocker)
+            continue
+        others = {n: m for n, m in moves.items() if n != me}
+        if not others:
+            defer("no other pin has to move, yet no version fits the constraints")
+            continue
+        # a companion that already has its own, higher planned target keeps that target when the set still holds
+        for n, m in list(others.items()):
+            own = [planned_for(c) for c in pins[n] if c.version in m.current]
+            higher = [ch.target for ch in own if ch and versions.compare("PyPI", ch.target, m.target) > 0]
+            if higher:
+                best = max(higher, key=versions.sort_key("PyPI"))
+                again, _ = coupgrade.solve(fetcher, {**pin_versions, n: {best}}, name, target, max_set, extra)
+                if again is not None and n not in again:
+                    m.target = best
+                    for k, v in again.items():
+                        if k != me and k not in others:
+                            others[k] = v
+        if it["kind"] == "planned" and any(lead is r[0] for r in risky) and all(
+                (own := planned_for(c)) is not None and any(own is r[0] for r in risky)
+                and versions.compare("PyPI", own.target, m.target) >= 0
+                for m in others.values() for c in pins[m.name] if c.version in m.current):
+            continue   # majors that are each planned already: couple_risky joins them and keeps both fallbacks
+        taken = sorted(n for n in [me, *others] if n in claimed)
+        if taken:
+            defer(f"{', '.join(taken)} already moves in another coupled group")
+            continue
+        if it["kind"] == "blocked":
+            if edit_miss(root, companion(comp, target, "")):
+                defer("the pin could not be edited in place")
+                continue
+            left = _affecting(it["recs"], "PyPI", name, target)
+            lead = Change(ecosystem="PyPI", package=name, source=comp.source, line=comp.line, current=comp.version,
+                          target=target, bump=versions.bump_kind("PyPI", comp.version, target),
+                          clears=sorted(set(it["before"]) - set(left)), remaining=left, spec=comp.spec,
+                          also=list(comp.also_declared),
+                          reason="lowest version clean of every known advisory for this package; other pins "
+                                 "forbid it alone, so they move in the same step")
+        chs = [lead] + [companion(c, m.target, m.why) for n, m in sorted(others.items())
+                        for c in sorted(pins[n], key=lambda c: (c.source, c.line)) if c.version in m.current]
+        why = "; ".join(dict.fromkeys(m.why for m in others.values() if m.why))
+        if any(edit_miss(root, ch) for ch in chs[1:]):
+            defer(f"a pin that has to move with it could not be edited in place ({why})")
+            continue
+        if any(ch.bump == "major" for ch in chs):
+            stop = "policy.allow_major is false" if not policy.get("allow_major", True) else \
+                "the import scan found no path to the package; deferred by policy (see VEX not_affected)" \
+                if not it["reachable"] and policy.get("defer_unreachable_major", True) and not policy.get("dev_major") \
+                else ""
+            if stop:
+                defer("it needs a major upgrade (" + ", ".join(f"{c.package} {c.current} -> {c.target}" for c in chs
+                                                               if c.bump == "major") + f" because {why}) and {stop}")
+                continue
+            if not it["reachable"] and policy.get("dev_major") and "lane" in Change.__dataclass_fields__:
+                for ch in chs:      # with the dev-major lane present and on, its majors are labelled as such
+                    if ch.bump == "major":
+                        ch.lane = "dev-major"
+        fallback = [take_out(lead)] if it["kind"] == "planned" else []
+        for ch in chs[1:]:
+            mine = next((c for c in pins[normalize_pypi(ch.package)] if (c.source, c.version) == (ch.source, ch.current)), None)
+            old = planned_for(mine) if mine else None
+            if old is not None:
+                fallback.append(take_out(old))
+        fallback = [fb for fb in fallback if fb is not None]
+        for n in [me, *others]:
+            claimed[n] = len(out)
+        out.append({"changes": chs, "fallback": fallback, "why": why, "top": it["top"]})
+    return out
+
+
 def verified_by(g: Group, cfg: dict, root: Path) -> str:
     """What apply can use to check a group: "tests", "smoke" (container smoke check only) or "none".
 
@@ -603,63 +870,191 @@ def verified_by(g: Group, cfg: dict, root: Path) -> str:
     """
     smoke = cfg.get("smoke", {})
     worst = "tests"
+    if any(Path(lk).name == "poetry.lock" for c in g.changes for lk in c.relock) and not tests_use_poetry(cfg):
+        return "none"
     for ch in g.changes:
         if ch.ecosystem == "docker":
             on = smoke.get("enabled", "auto") is not False and ch.source == smoke.get("dockerfile", "Dockerfile")
             worst = "smoke" if on and worst != "none" else "none"
         elif ch.ecosystem == "npm" and (Path(ch.source).parent != Path(".") or any(root.glob("requirements*.txt"))):
-            worst = "none"
+            d = Path(ch.source).parent.as_posix()
+            subs = cfg.get("subprojects") or {}
+            if not (subs.get(d) or subs.get(d + "/") or {}).get("test_command"):
+                worst = "none"
     return worst
+
+
+def tests_use_poetry(cfg: dict) -> bool:
+    """True when the configured test command runs poetry, which installs from poetry.lock.
+
+    Rollguard's own install step reads requirements files, pyproject.toml and uv.lock, never
+    poetry.lock, so only such a test command exercises a regenerated Poetry lock.
+    """
+    return any("poetry" in str(a) for a in (cfg.get("test_command") or []))
 
 
 def unverified_note(g: Group) -> str:
     """Plan time warning for a group that apply may only be able to report as applied, unverified."""
+    if g.verified_by == "none" and any(Path(lk).name == "poetry.lock" for c in g.changes for lk in c.relock):
+        return ("poetry regenerates the lock, but the tests do not install from poetry.lock unless test_command runs "
+                "poetry, so the group will be reported as applied, unverified")
     if g.verified_by == "smoke":
         return ("checked only by the container smoke check; if that does not run (no docker, --no-docker), "
                 "the group is reported as applied, unverified")
     if g.verified_by == "none":
+        if any(c.ecosystem == "npm" for c in g.changes):
+            return ("npm regenerates the sub-project's package-lock.json, but no test command is configured for it "
+                    '("subprojects" in rollguard.json), so the group will be reported as applied, unverified')
         return "nothing in apply exercises this file, so the group will be reported as applied, unverified"
     return ""
 
 
-def build_override_group(scan: ScanResult, fetcher: Fetcher, gid: str) -> Group | None:
+def override_outlook(scan: ScanResult, fetcher: Fetcher, source: str | None, name: str) -> dict:
+    """What an npm override can do for the transitive package `name` of one lock file.
+
+    An override names one version for every installed copy, so it cannot go below the highest copy.
+    "inline": the best version that is no major jump for any copy (it may still leave advisories:
+    "inline_left"). "cross": the lowest version at or above the highest copy that no advisory
+    covers, when reaching it is a major jump for some copy; None when no published version is clean.
+    """
+    mine = (lambda x: x.source == source) if source else (lambda x: True)
+    installed = sorted({c.version for c in scan.components
+                        if c.ecosystem == "npm" and c.name == name and c.version and mine(c)},
+                       key=versions.sort_key("npm"))
+    out = {"installed": installed, "inline": None, "inline_left": [], "cross": None, "before": [], "recs": [],
+           "published": None}
+    if not installed:
+        return out
+    recs = scan.advisories.get(f"npm|{name}", [])
+    published = registry.npm_versions(fetcher, name)
+    hi = installed[-1]
+    pick = choose_target("npm", name, hi, recs, published, [])
+    inline = pick["full"] if pick["full"] and versions.bump_kind("npm", hi, pick["full"]) != "major" else pick["fallback"]
+    if inline and any(versions.bump_kind("npm", v, inline) == "major" for v in installed):
+        inline = None
+    clean = hi if not _affecting(recs, "npm", name, hi) else pick["full"]
+    before: set = set()
+    for v in installed:
+        before |= set(_affecting(recs, "npm", name, v))
+    left = _affecting(recs, "npm", name, inline) if inline else []
+    cross = clean if clean and clean != inline and (not inline or left) else None
+    return out | {"inline": inline, "inline_left": left, "cross": cross, "before": sorted(before), "recs": recs,
+                  "published": published}
+
+
+def transitive_npm_reason(scan: ScanResult, fetcher: Fetcher, source: str, name: str, origin: str) -> str:
+    """Plan time deferral reason for a vulnerable transitive npm package: what the overrides pass will do with it."""
+    look = override_outlook(scan, fetcher, source, name)
+    copies = ", ".join(look["installed"])
+    base = f"transitive dependency ({origin})"
+    if look["cross"]:
+        lane = ("tried after the direct bumps in the opt-in transitive-major lane, as an npm override in its own "
+                "risky group") if scan.config["policy"].get("transitive_major") else \
+            ("npm overrides stay inside the major line, so it is left as it is; policy.transitive_major or "
+             "--transitive-major tries it as an npm override in its own risky group")
+        part = f" (the best version inside the major line, {look['inline']}, clears only some)" if look["inline"] else ""
+        return (f"{base}; the lowest version clear of these advisories is {look['cross']}, a major jump from an "
+                f"installed copy ({copies}){part}; {lane}")
+    if look["inline"] and not look["inline_left"]:
+        return f"{base}; re-checked after direct bumps, pinned with npm overrides if it survives them"
+    if look["inline"]:
+        return (f"{base}; re-checked after direct bumps, pinned with npm overrides if it survives them; that clears "
+                f"only some: no fixed version is published for {', '.join(look['inline_left'])}")
+    return (f"no fixed version: no published version of {name} at or above the installed {copies} is clear of these "
+            f"advisories, so there is nothing to override it to ({base})")
+
+
+def build_override_groups(scan: ScanResult, fetcher: Fetcher, first: int) -> list[Group]:
+    """Override groups per package-lock.json that still has vulnerable transitive packages.
+
+    Each npm project in the tree (the root, a frontend below a Python project) has its own
+    package.json and lock, so its overrides are planned, applied, verified and rolled back on their
+    own. Groups are numbered from `first` in the order of the lock file paths. With
+    policy.transitive_major a second group per lock follows the first: the packages whose fix is a
+    major jump (see TRANSITIVE_MAJOR), so their failure does not undo the overrides inside the major line.
+    """
+    locks = sorted({f.source for f in scan.findings if f.ecosystem == "npm" and not f.direct})
+    out: list[Group] = []
+    for lock in locks:
+        for build in (build_override_group, build_transitive_major_group):
+            g = build(scan, fetcher, f"G{first + len(out)}", source=lock)
+            if g:
+                out.append(g)
+    return out
+
+
+def _transitive(scan: ScanResult, source: str | None) -> dict[str, list]:
+    """Findings on npm packages of one lock that the project does not declare itself, by package."""
+    mine = (lambda x: x.source == source) if source else (lambda x: True)
+    direct = {c.name for c in scan.components if c.ecosystem == "npm" and c.direct and mine(c)}
+    by_pkg: dict[str, list] = {}
+    for f in scan.findings:
+        if f.ecosystem == "npm" and not f.direct and f.package not in direct and mine(f):
+            by_pkg.setdefault(f.package, []).append(f)
+    return by_pkg
+
+
+def build_override_group(scan: ScanResult, fetcher: Fetcher, gid: str, source: str | None = None) -> Group | None:
     """Second pass for npm: transitive packages still vulnerable after the direct bumps.
 
     Adds an npm "overrides" entry (npm 8.3+) with the lowest clean version in
     the same major line as every installed copy. Overrides can step outside a
     parent's declared range, so the group is marked risky and verified like
-    any other.
+    any other. With `source`, only the packages of that lock file are looked at.
     """
-    direct = {c.name for c in scan.components if c.ecosystem == "npm" and c.direct}
-    by_pkg: dict[str, list] = {}
-    for f in scan.findings:
-        if f.ecosystem == "npm" and not f.direct and f.package not in direct:
-            by_pkg.setdefault(f.package, []).append(f)
+    by_pkg = _transitive(scan, source)
     changes = []
     for name, fs in sorted(by_pkg.items()):
-        installed = sorted({c.version for c in scan.components if c.ecosystem == "npm" and c.name == name and c.version},
-                           key=versions.sort_key("npm"))
-        if not installed:
+        look = override_outlook(scan, fetcher, source, name)
+        installed, target, recs = look["installed"], look["inline"], look["recs"]
+        if not target:
             continue
-        recs = scan.advisories.get(f"npm|{name}", [])
-        pick = choose_target("npm", name, installed[-1], recs, registry.npm_versions(fetcher, name), [])
-        target = pick["full"] if pick["full"] and versions.bump_kind("npm", installed[-1], pick["full"]) != "major"             else pick["fallback"]
-        if not target or any(versions.bump_kind("npm", v, target) == "major" for v in installed):
-            continue
-        before = set()
-        for v in installed:
-            before |= set(_affecting(recs, "npm", name, v))
-        left = _affecting(recs, "npm", name, target)
+        left = look["inline_left"]
         src = fs[0].source
         changes.append(Change(ecosystem="npm", package=name, source=src, line=0, current=",".join(installed),
                               target=target, bump=max((versions.bump_kind("npm", v, target) for v in installed),
                                                       key=["patch", "minor", "major"].index),
-                              clears=sorted(before - set(left)), remaining=left, mode="override",
+                              clears=sorted(set(look["before"]) - set(left)), remaining=left, mode="override",
+                              partial=partial_fix("npm", name, installed[-1], target, recs, look["published"], [], [])
+                              if left else {},
                               reason="transitive package still vulnerable after direct upgrades; npm override to the lowest clean version in the same major line"))
     if not changes:
         return None
-    g = Group(id=gid, title="npm overrides for transitive packages: " + ", ".join(f"{c.package}@{c.target}" for c in changes),
+    where = f" in {(Path(source).parent / 'package.json').as_posix()}" if source and Path(source).parent != Path(".") else ""
+    g = Group(id=gid, title=f"npm overrides for transitive packages{where}: " + ", ".join(f"{c.package}@{c.target}" for c in changes),
               risk="risky", kind="deps", changes=changes, score=max(f.score for fs in by_pkg.values() for f in fs))
+    g.verified_by = verified_by(g, scan.config, Path(scan.root))
+    return g
+
+
+def build_transitive_major_group(scan: ScanResult, fetcher: Fetcher, gid: str, source: str | None = None) -> Group | None:
+    """The opt-in transitive-major lane for one lock: overrides that are a major jump for an installed copy.
+
+    Planned only with policy.transitive_major, for the packages the overrides inside the major line
+    cannot clear and for which a clean version is published. Every package is its own unit when a
+    failed group is split, so one parent that breaks does not cost the others.
+    """
+    if not scan.config["policy"].get("transitive_major"):
+        return None
+    by_pkg = _transitive(scan, source)
+    changes = []
+    for name, fs in sorted(by_pkg.items()):
+        look = override_outlook(scan, fetcher, source, name)
+        target, installed = look["cross"], look["installed"]
+        if not target:
+            continue
+        changes.append(Change(ecosystem="npm", package=name, source=fs[0].source, line=0, current=",".join(installed),
+                              target=target, bump="major", clears=look["before"], remaining=[], mode="override",
+                              lane="transitive-major",
+                              reason=f"no version inside the major line of every installed copy clears its advisories; "
+                                     f"npm override to {target}, the lowest version at or above the highest copy that "
+                                     f"no advisory covers, tried in the opt-in transitive-major lane"))
+    if not changes:
+        return None
+    where = f" in {(Path(source).parent / 'package.json').as_posix()}" if source and Path(source).parent != Path(".") else ""
+    g = Group(id=gid, title=f"transitive-major npm overrides{where}: " + ", ".join(f"{c.package}@{c.target}" for c in changes),
+              risk="risky", kind="transitive-major", changes=changes,
+              score=max(f.score for n, fs in by_pkg.items() if n in {c.package for c in changes} for f in fs))
     g.verified_by = verified_by(g, scan.config, Path(scan.root))
     return g
 
@@ -715,12 +1110,21 @@ def plan_text(plan: Plan) -> str:
             else:
                 out.append(f"   {c.package} {c.current} -> {c.target} ({c.bump}); clears {len(c.clears)}, leaves {len(c.remaining)}")
             for lk in c.relock:
-                out.append(f"      then {lk} is regenerated: uv lock --upgrade-package {c.package}=={c.target}")
+                out.append(f"      then {lk} is regenerated: " + (
+                    f"poetry update --lock {c.package} (poetry picks the newest version pyproject.toml allows, at "
+                    f"least {c.target})" if Path(lk).name == "poetry.lock" else
+                    f"uv lock --upgrade-package {c.package}=={c.target}"))
+            if partial_text(c):
+                out.append(f"      {partial_text(c)}")
         if g.fallback:
             for c in g.fallback.changes:
                 out.append(f"   fallback if it fails: {c.package} {c.current} -> {c.target} ({c.bump}); clears {len(c.clears)}, leaves {len(c.remaining)}")
         if unverified_note(g):
             out.append(f"   verification: {unverified_note(g)}")
+        if g.kind == "dev-major":
+            out.append(f"   {DEV_MAJOR}")
+        if g.kind == "transitive-major":
+            out.append(f"   {TRANSITIVE_MAJOR}")
         out.append(g.diff.rstrip() or "   (no textual diff)")
         out.append("")
     for d in plan.deferred:
@@ -736,7 +1140,8 @@ def load_plan(d: dict) -> Plan:
             return None
         return Group(id=x["id"], title=x["title"], risk=x["risk"], kind=x["kind"],
                      changes=[Change(**c) for c in x["changes"]], fallback=g(x.get("fallback")), diff=x.get("diff", ""),
-                     score=x.get("score", 0), verified_by=x.get("verified_by", "tests"))
+                     score=x.get("score", 0), verified_by=x.get("verified_by", "tests"),
+                     coupled=x.get("coupled", False))
     return Plan(groups=[g(x) for x in d["groups"]], deferred=d.get("deferred", []), notes=d.get("notes", []))
 
 

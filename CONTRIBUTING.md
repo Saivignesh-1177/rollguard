@@ -9,7 +9,7 @@ to keep it that way: no runtime dependencies, every network call through
 ```bash
 git clone https://github.com/Saivignesh-1177/rollguard && cd rollguard
 python -m venv .venv && . .venv/bin/activate   # Windows: .venv\Scripts\activate
-python -m unittest -v                          # 164 tests, no network
+python -m unittest -v                          # 239 tests, no network
 ```
 
 Python 3.10 or newer. Nothing to install for the tests. `apply` on the demo
