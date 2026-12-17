@@ -4,13 +4,15 @@
 
 Formerly SUTURE. Rollguard is unrelated to SUTURE, the 2021 academic research tool from seclab-ucr.
 
-**Upgrades vulnerable dependencies with the smallest change that clears the advisories, runs your tests, and rolls the change back on its own when it breaks something.** Across three demo apps it fixed 60 of 82 findings and rolled back 1 of 7 upgrade groups when the tests failed.
+**Upgrades vulnerable dependencies with the smallest change that clears the advisories, runs your tests, and rolls the change back on its own when it breaks something.** Across three demo apps it fixed 72 of 82 findings and rolled back 1 of 8 upgrade groups when the tests failed.
 
 [![CI](https://github.com/Saivignesh-1177/rollguard/actions/workflows/ci.yml/badge.svg)](https://github.com/Saivignesh-1177/rollguard/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/Saivignesh-1177/rollguard)](https://github.com/Saivignesh-1177/rollguard/releases) [![license](https://img.shields.io/github/license/Saivignesh-1177/rollguard)](LICENSE)
 
 <img src="docs/demo.svg" width="100%" alt="Terminal recording of a real run: rollguard scans examples/flask-app (33 findings), applies G1, rolls back the Flask 3 major upgrade when the tests fail with ImportError, keeps the same-major fallback G2b, and rescans.">
 
-The recording above is a real run on the bundled Flask demo. The full text is
+The recording above is a real run on the bundled Flask demo, made on
+2026-12-07. Since then the leftover pyjwt pin is upgraded as a third group
+(see Results); the full text of the run of 2026-12-17 is
 in [docs/demo.txt](docs/demo.txt) and the report it wrote, including the
 failing test output for the rolled-back group, is
 [docs/demo/flask-app/report.md](docs/demo/flask-app/report.md).
@@ -43,7 +45,7 @@ and the CISA KEV list is downloaded; nothing else leaves the machine. Add
 This is a real run on the bundled Flask demo from a wheel installed into a
 fresh venv (offline, from the recorded advisory data in
 `tests/fixtures/cache`; the path in the first line is shortened and the second
-diff is cut):
+and third diffs are cut):
 
 ```text
 $ cd examples/flask-app && rollguard quickstart --offline --cache ../../tests/fixtures/cache
@@ -84,7 +86,9 @@ G2 [risky] major upgrade flask 2.2.2 -> 3.1.3 + werkzeug 2.2.2 -> 3.1.9 (coupled
    fallback if it fails: werkzeug 2.2.2 -> 2.3.8 (minor); clears 3, leaves 7
    ...
 
-deferred: pyjwt 1.7.1: fix needs a major upgrade to 2.15.0 and the import scan found no path to the package; deferred by policy (see VEX not_affected)
+G3 [risky] major upgrade pyjwt 1.7.1 -> 2.15.0
+   pyjwt 1.7.1 -> 2.15.0 (major); clears 12, leaves 0
+   ...
 
 next steps:
   rollguard scan . --explain    every finding with the reasoning behind its score
@@ -100,12 +104,15 @@ On my laptop it ended with:
 
 ```text
   G1 kept
+  G2 major upgrade flask 2.2.2 -> 3.1.3 + werkzeug 2.2.2 -> 3.1.9 (coupled: flask 3.1.3 requires werkzeug>=3.1.0): applied, verifying
   G2 rolled back: tests failed: exit 1: python -m unittest discover -s tests; reinstalling previous state
   trying fallback G2b
   G2b fallback flask 2.2.2 -> 2.2.5 + werkzeug 2.2.2 -> 2.3.8: applied, verifying
   G2b kept
+  G3 major upgrade pyjwt 1.7.1 -> 2.15.0: applied, verifying
+  G3 kept
 rescanning the remediated workspace
-found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20, scan 0.05s, apply 35.73s
+found 33, groups kept 3, applied unverified 0, rolled back 1, fixed 25, remaining 8, scan 1.08s, apply 208.58s
 ```
 
 Rollguard is not on PyPI yet. Use the git URL above.
@@ -125,7 +132,7 @@ The first prints 33 findings with a sentence per score component, the second
 the grouped upgrade plan as unified diffs. Neither changes anything.
 
 The full loop, which installs packages with pip into a throwaway worktree and
-runs the demo's tests (needs network for pip, 2 to 3 minutes on my laptop):
+runs the demo's tests (needs network for pip, 3 to 5 minutes on my laptop):
 
 ```bash
 python -m rollguard apply examples/flask-app --offline --cache tests/fixtures/cache --no-syft --out-dir out
@@ -158,11 +165,14 @@ Stdlib only. Python 3.10+. No API keys.
 I ran `python -m rollguard apply examples/<name> --out-dir docs/demo/<name>` on
 the three demo targets on 2026-12-07, online with an empty Rollguard cache, on a
 Windows 11 laptop with 8 GB RAM (pip and npm package caches and the two Alpine images were already local). The
+flask-app row is from a rerun on 2026-12-17 on the same laptop, with the
+advisory data recorded in `tests/fixtures/cache` (`--offline --no-syft`), after
+runtime dependencies stopped being written off as unused. The
 full reports are committed under [docs/demo/](docs/demo/).
 
 | target | found | groups kept | rolled back | findings fixed (rescan) | still open | scan | apply + verify | wall |
 |---|---|---|---|---|---|---|---|---|
-| [flask-app](examples/flask-app) | 33 in 5 of 5 packages | 2 | 1 | 13 | 20 | 31.5 s | 53.7 s | 88 s |
+| [flask-app](examples/flask-app) | 33 in 5 of 5 packages | 3 | 1 | 25 | 8 | 0.2 s | 299.6 s | 319 s |
 | [express-app](examples/express-app) | 23 in 9 of 65 packages | 3 | 0 | 21 | 2 | 13.6 s | 36.2 s | 53 s |
 | [docker-base](examples/docker-base) | 26 in 5 of 11 OS packages | 1 | 0 | 26 | 0 | 13.1 s | 15.4 s | 31 s |
 
@@ -181,10 +191,11 @@ Flask 3.0 removed `flask.Markup` and the demo app still imports it, which is
 exactly the kind of break a version bot ships as a red PR. Rollguard rolled G2
 back, reinstalled, and tried the fallback G2b: flask 2.2.5 plus werkzeug
 2.3.8, the best fixes inside the current major lines. Tests passed, kept. The
-leftover pyjwt 1.7.1 has 12 advisories, but nothing in the app imports it and
-the only fix is a major upgrade, so it was deferred and written to VEX as
-`not_affected`. The 20 still open are those 12 plus 7 Werkzeug and 1 Flask
-advisories that need the major upgrade, which now needs a one-line code
+leftover pyjwt 1.7.1 has 12 advisories and nothing in the app imports it. It
+is still a runtime pin, and a runtime pin is never written off as unused, so
+its major upgrade to 2.15.0 ran as its own group G3: tests and the behaviour
+probe passed, kept, all 12 cleared. The 8 still open are 7 Werkzeug and 1
+Flask advisories that need the major upgrade, which now needs a one-line code
 change (`from markupsafe import Markup`) by a human.
 
 **express-app.** G1 took express 4.17.1 to 4.20.0 and lodash 4.17.15 to
@@ -193,8 +204,9 @@ The rescan showed qs, body-parser and path-to-regexp still vulnerable under
 the new express, so the second pass added npm `overrides` (G3) and that passed
 too. The 2 left are `send` 0.18.0 and `cookie` 0.6.0, whose fixes are 0.x
 minor bumps, which SemVer treats as breaking, so Rollguard leaves them for a
-person. The top finding, lodash CVE-2021-23337, scored 89/100 (P1) on an EPSS
-of 20.6% plus a direct import in `app.js`.
+person. The top finding, lodash CVE-2021-23337, scored 89/100 (P1) on a
+FIRST EPSS of 20.6% (score date 2026-12-07) plus a direct import in
+`app.js`.
 
 **docker-base.** `alpine:3.14.0` to `alpine:3.14.10`; the image was built and
 `GET /health` answered 200 before and after; the rescan of the new image
@@ -203,18 +215,17 @@ not the whole truth: Alpine 3.14 has been end of life since 2023-05-01
 (endoflife.date), the advisory feed stops tracking a branch at EOL, and the
 real fix is moving release line, which Rollguard deferred to a human.
 
-### Rerun for this README (2026-12-07, same laptop, offline advisory data from `tests/fixtures/cache`)
+### Rerun for this README (2026-12-17, same laptop, offline advisory data from `tests/fixtures/cache`)
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 241 tests` ... `OK` | 8 s |
-| `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
-| `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
-| `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
+| `python -m unittest discover -s tests` (Python 3.13.2) | `Ran 376 tests` ... `OK` | 234 s |
+| `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 3.8 s |
+| `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, G3 risky pyjwt major | 2.8 s |
+| `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 3, applied unverified 0, rolled back 1, fixed 25, remaining 8` | 319 s wall, of which apply 299.6 s |
 
-The apply rerun reproduced the table row above: same groups kept, same
-rollback, same 13 fixed and 20 still open. Almost all of the time is pip installing
-three package sets into the workspace virtualenv. The full
+The apply rerun is the run behind the flask-app row above. Almost all of the
+time is pip installing four package sets into the workspace virtualenv. The full
 console output is [docs/demo.txt](docs/demo.txt).
 
 ## Why this exists
@@ -313,32 +324,140 @@ python -m rollguard plan examples/flask-app --offline --cache tests/fixtures/cac
 
 ### The dev-major lane (opt in)
 
-By default a fix that needs a major upgrade of a package the import scan
-found no path to is deferred by policy, and the OpenVEX file marks the
-advisory `not_affected` (`vulnerable_code_not_in_execute_path`). In the field
-trial that left 63 advisories open, nearly all in test runners, linters and
-build tools: virtualenv, pytest, pip, black.
+By default a fix that needs a major upgrade of a development-only package
+the import scan found no path to is deferred by policy, and the OpenVEX file
+marks the advisory `not_affected` (`vulnerable_code_not_in_execute_path`).
+The packages this fits are test runners and build tools: virtualenv, pytest,
+pip. A package the project declares for run time is never shown unused (see
+"Runtime dependencies" below), so its major is planned and left to the tests.
+
+How often that verdict comes up depends on what the scan can read. In the
+field trial of 2026-12-17 (20 open source projects, 508 advisories, workflow
+run 50072337834, commit 0d7696f) 160 advisories were in packages the code
+reaches, 348 came out `unknown` and none came out not imported, so this
+policy deferred nothing. Of the 348, 256 are in packages that a string or a
+run file names, or that such a package pulls in; 250 of the 348 are in one
+project, whose npm build tools bring in a large tree. The other 92 are in
+packages whose import names were not known, because the trial scans a fresh
+checkout with nothing installed. Scan a project with its virtual environment
+in place and those can get a verdict.
 
 `rollguard apply . --dev-major`, or `"policy": {"dev_major": true}` in
 rollguard.json, plans each of those majors in place of deferring it, as its
 own risky group of kind `dev-major`, after every other group:
 
 - Why it is reasonable to try: no application code imports the package, so
-  the upgrade cannot break an application import. Test runners and build
-  tools are exercised by the test run itself.
+  the upgrade cannot break an application import. A test runner is
+  exercised by the test run itself; a linter or formatter the tests never
+  call is not, so its upgrade passes untested.
 - Why it is still off by default: it is a major upgrade, and "nothing
   imports it" is an import level check, not a call graph. A plugin loaded by
   name or a command line tool called from a script is invisible to it.
 - What protects you: the group is verified like any other. Install, tests,
   smoke check and behaviour probe run with the new version; a failure rolls
   it back and the same-major fallback, when there is one, is tried.
+- What the lane will not take: a major that apply cannot test (a
+  `package.json` in a sub-project with no test command). It stays deferred,
+  and the reason says so. If no test step runs at apply time, the group is
+  reported as applied, unverified.
 
 The plan and the report print that reasoning with the group. In the OpenVEX
 file a kept dev-major upgrade is `fixed` with a `status_notes` line naming
-the lane and what verified it; one that was rolled back stays `not_affected`
-and its impact statement says the upgrade was tried and why it was undone.
-An imported package never enters the lane: its majors are planned as risky
-groups as before.
+the lane and the verification steps that ran and passed (with
+`"install": false` it names the tests and not the install); one that was
+rolled back stays `not_affected` and its impact statement says the upgrade
+was tried and why it was undone. An imported package never enters the lane:
+its majors are planned as risky groups as before. The lane does not depend
+on `defer_unreachable_major`: with that set to false and `dev_major` on,
+these majors are still labeled, planned last and reported as lane groups.
+
+"Nothing imports it" is only claimed when the import names are known, never
+guessed from the distribution name (djangorestframework is imported as
+`rest_framework`, PyYAML as `yaml`, Pillow as `PIL`). The names come from the
+installed metadata (`top_level.txt`, else the paths in `RECORD`) in the
+project's `.venv` or `venv`, then from a short table of well-known names.
+The interpreter running Rollguard is asked only when it lives inside the
+project; any other interpreter holds other versions, whose module names are
+not the project's. Installed names count as the full list only when the
+installed version is the pinned one. When nothing knows a package, or any
+first-party file imports by a computed name (`importlib.import_module(name)`,
+`map(__import__, names)`, Django's `import_string(path)`, `require(name)`),
+reachability is `unknown`: the report
+says import use could not be established, the major does not enter the lane,
+and the VEX file does not mark the advisory `not_affected`.
+
+A package can also run with no import of its name. Each case below gives
+`unknown`, not `not_affected`:
+
+| how it is loaded | example | what Rollguard reads |
+|---|---|---|
+| a command or a setting in a file that is not source | `uvicorn` in a Kubernetes manifest, `flask run` in `Dockerfile.prod`, a preset in `.babelrc`, a builder in `angular.json` | every text file in the project except the ones listed below the table. A kind of file Rollguard does not know counts too. |
+| a driver behind a URL scheme or a backend path | `ENGINE: django.db.backends.postgresql`, `create_engine(os.environ["DATABASE_URL"])` load psycopg2; Sequelize loads `pg` | a fixed list of database, cache and broker drivers for PyPI and npm. The URL often exists only at run time, so a listed driver is never shown unused. |
+| a plugin behind an entry point | pytest loads every `pytest11` plugin by name | `entry_points.txt` of installed distributions; any group other than `console_scripts`, `gui_scripts` or one named after the distribution itself |
+| an npm plugin behind a short name | `extends: "airbnb"` loads eslint-config-airbnb; karma loads every `karma-*` it finds | the package's own name: one with `preset`, `plugin`, `config`, `loader`, `transform` or `reporter` as a word in it is never shown unused |
+| a command named unlike its package | `"build": "tsc"` runs typescript; `py.test` runs pytest | `bin` in `package-lock.json` (version 2 and 3), `console_scripts` in installed metadata. A `package.json` with no such lock next to it (a version 1 lock, a sub-project locked elsewhere) has no known commands, so nothing declared there is shown unused. |
+| an npm package named in the source | `client: 'acme-db'`, `res.render('index.ejs')`, `@import '~bootstrap/...'` | every name in JavaScript and TypeScript source, style sheets and templates, in a string or not |
+| an npm peer dependency | `react-dom`, which `next` loads and no package depends on | `peerDependencies` in the lock count as edges of the dependency graph |
+| an npm package installed under another name | `"lodash4": "npm:lodash@4"`, required as `lodash4` | the `name` of each lock entry against the folder it is installed in |
+| a package only one of those depends on | what psycopg, a plugin or `tsc` pulls in | the dependency graph |
+
+Files the scan does not search for names:
+
+- Lists of dependencies, where every package is named whether used or not:
+  locks, `.txt`, requirements `.in` files, conda environments, `setup.cfg`,
+  SBOMs, and the dependency tables of `pyproject.toml`, `Pipfile` and
+  `package.json`. The scripts, tasks and tool settings next to those tables in
+  `package.json`, and the scripts and tasks in the other two, are searched.
+- Prose (`.md`, `.rst`, license files), tests, CI workflows and tox, pytest,
+  mypy and pre-commit settings: what they run is not the product.
+- Files that may hold secrets: `.env`, `.npmrc`, `.pypirc`, `.netrc` and key
+  files. They are never opened.
+- Files over 2 MB that are not source. The verdict gives their number and
+  names the first one.
+- `node_modules`, virtual environments, `dist` and `build`.
+
+A file or directory that cannot be read makes every unimported package
+`unknown`, and the verdict names it. `setup.py` and `noxfile.py` are source: a
+package named in a string there counts as named. An import of a submodule
+counts for the package (`google.protobuf.json_format` is protobuf).
+
+Runtime dependencies. A library the code imports can load another package
+for an optional feature with no mention of it anywhere in the project:
+Django's `ImageField` loads Pillow, FastAPI's form parsing loads
+python-multipart, `pandas.read_excel` loads openpyxl. No list closes that
+class, so a package the project declares for run time is never shown unused,
+and neither is a package only such a dependency needs. When nothing imports
+it the verdict is `unknown`, its major upgrade is planned as an ordinary
+risky group that the tests judge, and no `not_affected` statement is
+written. Only a development-only package, or one that only development-only
+packages need, can be `not-imported`. Development-only means:
+
+- `devDependencies` in package.json and entries marked `dev` in
+  package-lock.json
+- `[project.optional-dependencies]` in pyproject.toml
+- the `dev` category in a poetry.lock that records categories
+- a requirements file named for development work: `requirements-dev.txt`,
+  `dev-requirements.txt`, `requirements/test.txt` (the words dev, develop,
+  development, test, tests, testing, lint, ci and typing, set off by `-`, `_`
+  or `.`). A docs file does not count: a docs site can be deployed.
+
+A package declared both ways counts as a runtime dependency. Where the
+inventory does not say which entries are direct (a poetry.lock, a package
+only Syft found), every entry not marked development-only counts as one.
+uv.lock does not mark development groups, so every direct entry in it counts.
+
+Read a `not_affected` statement as "nothing imports or names it", which is
+what its impact statement says. A name set only in one of the files left out
+above is the case to check by hand.
+
+A `not-imported` verdict lists the names that were searched for, so the
+claim behind a `not_affected` statement can be checked by hand.
+
+`unknown` counts as reachable when planning. Only a package shown to be
+unused is deferred or sent to the dev-major lane; a major upgrade of a
+package whose use could not be established is planned as an ordinary risky
+group, verified and rolled back like any other, and its reason says why it
+was not deferred.
 
 ### Scan scope
 
@@ -471,6 +590,17 @@ on with their own outcome.
 `test_command`, Rollguard runs `python -m unittest discover` for Python and
 `npm test` for Node.
 
+The file comes with the repository being scanned, so every value is checked
+before it is used. A file that is not UTF-8 JSON, is larger than 1 MB or is
+nested too deeply, and a setting of the wrong type or out of range, stop the
+run with one line that names the setting, and exit code 2:
+
+```
+rollguard: error: rollguard.json: policy.allow_major must be true or false, not "no"
+```
+
+`null` means the default. A `--config` path that does not exist is an error.
+
 ### Co-upgrades: when another pin blocks the fix
 
 Two things stop a single pin from moving. Another pinned package requires
@@ -527,6 +657,19 @@ together (`setuptools==80.10.1` in `requirements-bootstrap.txt` and in
 `requirements.txt`) is one change with two edit sites, in one group. It is
 kept or rolled back in both files, so the files never end up disagreeing and
 a file is not reported as verified while the same upgrade fails next to it.
+
+A pin with its own planned upgrade is checked at the version the plan moves
+it to, not only at the one it has today. If B's own fix (1.5) requires `A<2`
+while A is being fixed at 2.1, the two are not put in one install: B moves on
+to its first release that accepts A 2.1, in the same coupled group, and B 1.5
+stays as the fallback. If no such release exists, both changes stay planned
+and each says `expect a conflict at install`, with the constraint. This is
+one extra check per fix, not repeated: a chain of such clashes is still left
+to the installer.
+
+A fallback can hold fixes that do not depend on each other (the same-major
+step of the lead, a companion's own fix). When a fallback fails it is split
+like any other failed group, so the member that passes alone is kept.
 
 When there is no solution the fix is deferred with the exact constraint, and
 with the file and line of the pin that blocks: `co-upgrade not possible: B 1.0

@@ -81,6 +81,10 @@ def run_scan(root: Path, cfg: dict, fetcher: Fetcher, osv_db: str | None = None,
 
     # reachability inputs
     idx = reach.scan_imports(root)
+    for c in comps:
+        if c.ecosystem == "PyPI" and c.version:
+            idx.pins.setdefault(sbom.normalize_pypi(c.name), set()).add(c.version)
+    runtime = {eco: reach.runtime_keys(comps, eco) for eco in ("PyPI", "npm")}
     py_registry = [c for c in comps if c.ecosystem == "PyPI" and c.matches_registry_advisories]
     py_parents, py_complete = registry.pypi_parent_graph(fetcher, py_registry) if py_registry else ({}, True)
     has_lock = any(c.ecosystem == "npm" and c.source.endswith("package-lock.json") for c in comps)
@@ -112,9 +116,9 @@ def run_scan(root: Path, cfg: dict, fetcher: Fetcher, osv_db: str | None = None,
         primary = cves[0] if cves else sorted(r["id"] for r in group)[0]
         symbols = sorted({s for r in group for s in osv.affected_functions(r, c.ecosystem, c.name)})
         if c.ecosystem == "PyPI":
-            r = reach.assess(c, idx, py_parents, symbols, graph_known=py_complete)
+            r = reach.assess(c, idx, py_parents, symbols, graph_known=py_complete, runtime=runtime["PyPI"])
         else:
-            r = reach.assess(c, idx, npm_parents, symbols, graph_known=has_lock)
+            r = reach.assess(c, idx, npm_parents, symbols, graph_known=has_lock, runtime=runtime["npm"])
         kev = next((kev_db[x] for x in cves if x in kev_db), None)
         ep = max((epss[x] for x in cves if x in epss), key=lambda e: e["epss"], default=None)
         fixed = sorted({v for rec in group for v in osv.fixed_versions(rec, c.ecosystem, c.name)})

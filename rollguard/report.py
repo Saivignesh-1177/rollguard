@@ -99,9 +99,9 @@ def markdown(ev: dict) -> str:
     if s.get("aborted"):
         L += ["", f"**Apply aborted:** {s['aborted']}"]
 
-    L += ["", "## Findings", "", "| pri | score | advisory | package | version | reach | KEV | EPSS |", "|---|---|---|---|---|---|---|---|"]
+    L += ["", "## Findings", "", "| pri | score | advisory | package | version | reach | KEV | FIRST EPSS (score date) |", "|---|---|---|---|---|---|---|---|"]
     for f in ev["findings"]:
-        ep = f"{f['epss']['epss']:.4f}" if f.get("epss") else "n/a"
+        ep = f"{f['epss']['epss']:.4f} ({f['epss'].get('date') or 'date not recorded'})" if f.get("epss") else "n/a"
         L.append(f"| {f['priority']} | {f['score']} | {f['id']} | {f['package']} | {f['version']} | {f['reach']['status']} | "
                  f"{'yes' if f['kev'] else 'no'} | {ep} |")
     L += ["", "<details><summary>Why each finding scored what it did</summary>", ""]
@@ -131,7 +131,9 @@ def markdown(ev: dict) -> str:
                     "rolled-back": "ROLLED BACK"}.get(g["outcome"], g["outcome"])
             L.append(f"### {g['group']} [{g['risk']}] {g['title']}: {mark}")
             L.append("")
-            if any(c.get("lane") == "dev-major" for c in g["changes"]):
+            # only for a group made of lane changes: in a mixed group the note would speak for imported packages
+            # too, and each lane change already says so in its own reason
+            if g["changes"] and all(c.get("lane") == "dev-major" for c in g["changes"]):
                 L.append(f"- {planmod.DEV_MAJOR}.")
             for c in g["changes"]:
                 L.append(f"- {c['package']} {c['current']} -> {c['target']} ({c['bump']}): clears {len(c['clears'])}, "

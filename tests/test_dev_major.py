@@ -1,10 +1,13 @@
 """The opt-in dev-major lane: majors of packages nothing imports, verified by the tests, rolled back on failure.
 
-Trial: 63 advisories stayed open because the fix was a major upgrade of a package the import scan
-found no path to (virtualenv, pytest, pip, black). The flask-app demo has the same shape with pyjwt.
+The shape: an advisory stays open because the fix is a major upgrade of a development-only package the
+import scan found no path to (virtualenv, pytest, pip). A copy of the flask-app demo with pyjwt pinned
+in requirements-dev.txt has it: a runtime dependency is never shown unused, so the pin has to be a dev one.
 """
+import atexit
 import contextlib
 import io
+import shutil
 import sys
 import tempfile
 import unittest
@@ -13,15 +16,28 @@ from types import SimpleNamespace
 from unittest import mock
 
 from rollguard import config, plan, report, verify, vex
-from rollguard.apply import run_apply
+from rollguard.apply import GroupResult, run_apply
 from rollguard.cli import main
 from rollguard.net import Fetcher
 from rollguard.prioritize import Finding
 from rollguard.scan import run_scan
 
 ROOT = Path(__file__).resolve().parents[1]
-DEMO = ROOT / "examples" / "flask-app"
 FIX = ROOT / "tests" / "fixtures" / "cache"
+
+
+def dev_copy() -> Path:
+    """The flask-app demo with its unused pyjwt pin moved from requirements.txt to requirements-dev.txt."""
+    root = Path(tempfile.mkdtemp()) / "flask-app"
+    atexit.register(shutil.rmtree, root.parent, ignore_errors=True)
+    shutil.copytree(ROOT / "examples" / "flask-app", root)
+    lines = (root / "requirements.txt").read_text().splitlines(keepends=True)
+    (root / "requirements.txt").write_text("".join(ln for ln in lines if "pyjwt" not in ln))
+    (root / "requirements-dev.txt").write_text("".join(ln for ln in lines if "pyjwt" in ln))
+    return root
+
+
+DEMO = dev_copy()
 
 
 def demo_plan(**policy):
@@ -111,7 +127,9 @@ class Applying(unittest.TestCase):
         [st] = vex.build("proj", [self.finding], res)["statements"]
         self.assertEqual(st["status"], "fixed")
         self.assertIn("opt-in dev-major lane", st["status_notes"])
-        self.assertIn("install and tests passed with the new version", st["status_notes"])
+        # install is off in this project: the note names the step that ran and claims no other
+        self.assertIn("these verification steps ran and passed with the new version: tests.", st["status_notes"])
+        self.assertNotIn("install", st["status_notes"])
 
     def test_rolled_back_when_the_tests_fail_and_vex_says_it_was_tried(self):
         res = self.apply(fail=True)
@@ -125,6 +143,14 @@ class Applying(unittest.TestCase):
         md = report.markdown(report.evidence(scan, self.plan, res))
         self.assertIn("ROLLED BACK", md)
         self.assertIn("dev-major lane: the import scan found no path", md)
+
+    def test_a_kept_fallback_after_the_lane_rolled_back_does_not_claim_the_lane(self):
+        res = self.apply(fail=True)
+        res.groups.append(GroupResult(group="G2", title="fallback", risk="low", outcome="kept", changes=[dict(
+            ecosystem="PyPI", package="testtool", current="7.4.3", target="7.4.4", remaining=[], lane="")]))
+        [st] = vex.build("proj", [self.finding], res)["statements"]
+        self.assertEqual(st["status"], "fixed")
+        self.assertNotIn("dev-major lane", st.get("status_notes", ""))
 
 
 if __name__ == "__main__":

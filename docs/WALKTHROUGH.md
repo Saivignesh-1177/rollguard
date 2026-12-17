@@ -34,7 +34,8 @@ depends on the ones before it.
    merges twins: 33 findings.
 4. `registry.pypi_parent_graph` learns that flask requires werkzeug and
    jinja2, so those are "indirect" because `app.py` imports flask. Nothing
-   requires or imports pyjwt, so it is "not-imported" and its scores are halved.
+   requires or imports pyjwt, but it is a runtime pin that an imported
+   library could load, so it is "unknown" and not written off as unused.
 5. `plan.choose_target` for werkzeug walks the candidate versions upward and
    stops at the first one no advisory covers (3.1.9). That is a major bump, so
    it also finds the best 2.x version (2.3.8 clears 3 of 10).

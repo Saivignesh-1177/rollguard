@@ -86,6 +86,10 @@ def normalize_pypi(name: str) -> str:
 _REQ = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*([^;#]*)")
 
 
+# a requirements file named for development work: requirements-dev.txt, dev-requirements.txt, requirements/test.txt
+_DEV_REQS = re.compile(r"(?:^|[-_.])(?:dev|develop|development|tests?|testing|lint|ci|typing)(?:[-_.]|$)", re.I)
+
+
 def parse_requirements(path: Path, root: Path, seen: set | None = None) -> list[Component]:
     seen = seen if seen is not None else set()
     if path.resolve() in seen or not path.exists():
@@ -108,7 +112,7 @@ def parse_requirements(path: Path, root: Path, seen: set | None = None) -> list[
         name, spec = m.group(1), m.group(3).strip()
         pin = re.fullmatch(r"===?\s*([^\s,*]+)", spec)
         out.append(Component(name=name, version=pin.group(1) if pin else None, ecosystem="PyPI",
-                             source=rel, spec=spec, line=i))
+                             source=rel, spec=spec, line=i, dev=bool(_DEV_REQS.search(path.stem))))
     return out
 
 
@@ -262,6 +266,11 @@ def parse_uv_lock(path: Path, root: Path) -> list[Component]:
 
 
 # ------------------------------------------------------------------ npm
+def _deps(entry: dict, key: str) -> dict:
+    """A dependency table of a lock entry; one of another shape ([], a string) counts as empty."""
+    return entry[key] if isinstance(entry.get(key), dict) else {}
+
+
 def parse_package_lock(path: Path, root: Path) -> list[Component]:
     data = json.loads(path.read_text(encoding="utf-8"))
     rel = path.relative_to(root).as_posix()
@@ -269,15 +278,16 @@ def parse_package_lock(path: Path, root: Path) -> list[Component]:
     pkgs = data.get("packages")
     if pkgs:
         root_entry = pkgs.get("", {})
-        direct = {**root_entry.get("dependencies", {}), **root_entry.get("optionalDependencies", {})}
-        dev_direct = root_entry.get("devDependencies", {})
+        direct = {**_deps(root_entry, "dependencies"), **_deps(root_entry, "optionalDependencies")}
+        dev_direct = _deps(root_entry, "devDependencies")
         # parents: which installed package depends on which name
         dependents: dict[str, list[str]] = {}
         for p, meta in pkgs.items():
             if not p:
                 continue
             pname = meta.get("name") or p.rsplit("node_modules/", 1)[-1]
-            for dep in {**meta.get("dependencies", {}), **meta.get("optionalDependencies", {})}:
+            # peers too: react-dom is nobody's dependency and is loaded by next, which names it as a peer
+            for dep in {**_deps(meta, "dependencies"), **_deps(meta, "optionalDependencies"), **_deps(meta, "peerDependencies")}:
                 dependents.setdefault(dep, []).append(pname)
         for p, meta in pkgs.items():
             if not p.startswith("node_modules/") and "/node_modules/" not in p:
@@ -291,7 +301,8 @@ def parse_package_lock(path: Path, root: Path) -> list[Component]:
                 name=name, version=meta.get("version"), ecosystem="npm", source=rel,
                 direct=is_direct, dev=bool(meta.get("dev")),
                 spec=direct.get(name) or dev_direct.get(name) or "",
-                parents=sorted(set(dependents.get(name, []))),
+                # a package installed under another name ("lodash4": "npm:lodash@4") is depended on by that name
+                parents=sorted({*dependents.get(name, []), *dependents.get(p.rsplit("node_modules/", 1)[-1], [])}),
             ))
         return out
 
@@ -505,6 +516,7 @@ def fold_pyproject_pins(comps: list[Component]) -> list[Component]:
             twin = reqs.get((Path(c.source).parent.as_posix(), normalize_pypi(c.name), c.version))
             if twin is not None:
                 twin.also_declared.append({"source": c.source, "line": c.line})
+                twin.dev = twin.dev and c.dev    # one runtime declaration makes it a runtime dependency
                 continue
         out.append(c)
     return out
