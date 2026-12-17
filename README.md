@@ -647,7 +647,9 @@ moves in every file, in the same group. A base file can be installed with
 two files that are never installed with each other (`requirements.txt` with
 the dev file, and with the docs file). When the pins that would have to move
 sit in both, no single install can verify them as one group, so the set is
-not built: the fix is planned alone and its reason names the two files.
+not built: the fix is planned alone or deferred, and its reason names the two
+files. The same holds when a second file the set would edit is also installed
+with a pin that refuses the move; the reason then names that pin.
 
 A pin with its own planned upgrade is checked at the version the plan moves
 it to, not only at the one it has today. If B's own fix (1.5) requires `A<2`
