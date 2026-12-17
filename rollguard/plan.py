@@ -65,6 +65,7 @@ class Group:
     diff: str = ""
     score: int = 0
     verified_by: str = "tests"     # tests | smoke | none: what in apply can exercise this change (see unverified_note)
+    coupled: bool = False          # the changes only work together: applied, verified and rolled back as one unit
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -581,7 +582,7 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         top = max(m[2] for m in members)
         title = "major upgrade " + " + ".join(f"{c.package} {c.current} -> {c.target}" for c in chs)
         g = Group(id=f"G{n}", title=title + (f" (coupled: {why})" if why else ""), risk="risky", kind="deps",
-                  changes=chs, score=top)
+                  changes=chs, score=top, coupled=bool(why))
         if fbs:
             g.fallback = Group(id=f"G{n}b", title="fallback " + " + ".join(
                 f"{c.package} {c.current} -> {c.target}" for c in fbs), risk="low", kind="deps", changes=fbs, score=top)
@@ -736,7 +737,8 @@ def load_plan(d: dict) -> Plan:
             return None
         return Group(id=x["id"], title=x["title"], risk=x["risk"], kind=x["kind"],
                      changes=[Change(**c) for c in x["changes"]], fallback=g(x.get("fallback")), diff=x.get("diff", ""),
-                     score=x.get("score", 0), verified_by=x.get("verified_by", "tests"))
+                     score=x.get("score", 0), verified_by=x.get("verified_by", "tests"),
+                     coupled=x.get("coupled", False))
     return Plan(groups=[g(x) for x in d["groups"]], deferred=d.get("deferred", []), notes=d.get("notes", []))
 
 
