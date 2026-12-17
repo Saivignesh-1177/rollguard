@@ -5,12 +5,14 @@ The field trial showed the gap: a project locked with uv pinned `pytest==8.4.2` 
 `uv lock --upgrade-package pytest==9.0.3` was refused ("depends on pytest==8.4.2 and
 pytest==9.0.3"). The fixtures below are synthetic projects in that shape.
 """
+import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from rollguard import config, plan, registry, sbom, verify
+from rollguard import apply, config, plan, registry, sbom, verify
 from rollguard.net import Fetcher
 from rollguard.scan import run_scan
 
@@ -116,13 +118,65 @@ class Parser(Case):
         self.write({"pyproject.toml": PYPROJECT})
         got = sbom.pyproject_entries(self.root / "pyproject.toml")
         self.assertEqual([(line, entry.split(" ")[0], dev) for line, entry, dev in got],
-                         [(4, "webkit==2.0.0", False), (7, "docgen==1.0.0", True), (11, "runner==8.4.2", True),
-                          (12, "linter==1.0.0", True), (15, "helper>=1", True), (18, "oldstyle==1.0.0", True)])
+                         [(4, "webkit==2.0.0", False), (7, "docgen==1.0.0", False), (11, "runner==8.4.2", True),
+                          (12, "linter==1.0.0", True), (15, "helper>=1", False), (18, "oldstyle==1.0.0", True)])
         # the name of an included group is not a requirement, and [tool.other] is not a dependency table
         self.assertNotIn("extra", [e for _, e, _ in got])
         self.assertEqual(sbom.pyproject_group_lines(self.root / "pyproject.toml"), {11, 12, 15, 18})
         self.assertEqual([e for _, e, _ in sbom.pyproject_entries(self.root / "pyproject.toml", groups=False)],
                          ["webkit==2.0.0", "docgen==1.0.0"])
+
+
+    def test_the_order_of_the_tables_does_not_change_what_is_development_only(self):
+        # proves: the same pin in a dev group and in [project] is a runtime one, whichever table stands first
+        group, project = '[dependency-groups]\ndev = ["webkit==2.0.0"]\n', '[project]\ndependencies = ["webkit==2.0.0"]\n'
+        for text in (group + project, project + group):
+            self.write({"pyproject.toml": text})
+            got = [c for c in sbom.inventory(self.root, use_syft=False) if c.name == "webkit"]
+            self.assertEqual([c.dev for c in got], [False], text)
+
+
+class LineEndings(Case):
+    def test_an_edit_and_a_rollback_keep_crlf(self):
+        # proves: a pyproject written on Windows changes on one line only, and a rollback gives back the same bytes
+        raw = PYPROJECT.replace("\n", "\r\n").encode()
+        for keep in (True, False):
+            with self.subTest(keep=keep):
+                self.write({"pyproject.toml": ""})
+                (self.root / "pyproject.toml").write_bytes(raw)
+                p = self.plan({})
+                g = next(g for g in p.groups if any(c.package == "runner" for c in g.changes))
+                self.assertEqual(sum(ln.startswith("+") for ln in g.diff.splitlines()), len(g.changes) + 1, g.diff)
+                ws = apply.Workspace(self.root, prefer_git=False)
+                self.addCleanup(ws.close)
+                ok = verify.Verification(ok=keep)
+                ver = verify.Verifier(ws.project, self.scan.config, use_docker=False)
+                with mock.patch.object(verify.Verifier, "run", lambda self, **k: ok):
+                    apply._try(ws, ver, g, None, lambda m: None)
+                want = raw
+                for c in g.changes if keep else ():
+                    want = want.replace(f"{c.package}=={c.current}".encode(), f"{c.package}=={c.target}".encode())
+                self.assertEqual((ws.project / "pyproject.toml").read_bytes(), want)
+
+    def test_an_npm_override_keeps_crlf(self):
+        # proves: the one edit that writes the whole file again keeps its line endings too
+        self.assertEqual(plan.edit_npm_override('{\r\n  "name": "a"\r\n}\r\n', "b", "1.0.0").count("\r\n"), 6)
+
+
+class NothingRan(Case):
+    def test_a_pin_no_step_installed_or_tested_is_not_kept(self):
+        # proves: a pyproject with development groups only gives apply nothing to run; the change is reported unverified
+        p = self.plan({"pyproject.toml": '[dependency-groups]\ndev = ["runner==8.4.2"]\n'})
+        res = apply.run_apply(self.root, self.scan.config, p, prefer_git=False, log=lambda m: None, use_docker=False)
+        self.assertEqual([g.outcome for g in res.groups], ["unverified"])
+        self.assertIn("nothing exercised pyproject.toml", res.groups[0].reason)
+
+    def test_a_test_command_verifies_it(self):
+        # proves: the way out the message names works
+        p = self.plan({"pyproject.toml": '[dependency-groups]\ndev = ["runner==8.4.2"]\n',
+                       "rollguard.json": json.dumps({"test_command": [sys.executable, "-c", "pass"]})})
+        res = apply.run_apply(self.root, self.scan.config, p, prefer_git=False, log=lambda m: None, use_docker=False)
+        self.assertEqual([g.outcome for g in res.groups], ["kept"])
 
 
 class WithoutALock(Case):

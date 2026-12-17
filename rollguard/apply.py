@@ -74,7 +74,7 @@ class Workspace:
         snap = {}
         for rel in rels:
             p = self.project / rel
-            snap[rel] = p.read_text(encoding="utf-8") if p.exists() else None
+            snap[rel] = planmod.read_exact(p) if p.exists() else None
         return snap
 
     def restore(self, snap: dict[str, str | None]) -> None:
@@ -148,7 +148,9 @@ def unverified_reason(g: planmod.Group, ver: Verifier, v: Verification) -> str:
     Passing the project's tests says nothing about a file those tests never read. A Dockerfile is
     exercised only by the container smoke check of that Dockerfile; a package.json at the root of a
     Node project by npm install and the tests; a package.json anywhere else (a sub-project) only by
-    the test command configured for it under "subprojects", after npm regenerated its lock.
+    the test command configured for it under "subprojects", after npm regenerated its lock. A Python
+    pin needs a Python project or a test command: a pyproject.toml that declares only development
+    groups does not make one, so there apply has nothing to install or run.
     """
     ran = {s.name for s in v.steps}
     gaps = []
@@ -160,7 +162,10 @@ def unverified_reason(g: planmod.Group, ver: Verifier, v: Verification) -> str:
                         "step reads requirements files, pyproject.toml and uv.lock); a test_command that runs `poetry install`, "
                         "such as `poetry install` then `poetry run pytest`, has the new lock tested")
             continue
-        if ch.ecosystem == "docker":
+        if ch.ecosystem == "PyPI" and ver.kind != "python" and not ver.cfg.get("test_command"):
+            gaps.append(f"apply found no Python project to install or test, so nothing exercised {ch.source}; a "
+                        'test_command in rollguard.json, such as ["uv", "run", "pytest"], has it tested')
+        elif ch.ecosystem == "docker":
             if ch.source != ver.cfg["smoke"].get("dockerfile", "Dockerfile"):
                 gaps.append(f"{ch.source} is not the Dockerfile the container smoke check builds")
             elif "smoke" not in ran:
@@ -187,7 +192,7 @@ def _try(ws: Workspace, ver: Verifier, g: planmod.Group, baseline_out: str | Non
     t0 = time.perf_counter()
     rels = _touched(g, ws.project)
     snap = ws.snapshot(rels)
-    new = planmod.render(ws.project, g.changes)
+    new = planmod.render(ws.project, g.changes, exact=True)
     diff = planmod.unified_diff(ws.project, new)
     for rel, text in new.items():
         (ws.project / rel).write_text(text, encoding="utf-8", newline="")

@@ -71,7 +71,7 @@ HELD = World(
 
 
 class BlockedByADependent(Case):
-    FILES = {"requirements-dev.txt": "locker==3.20.3\nvenvtool==20.36.0\n"}
+    FILES = {"requirements-dev.txt": "locker==3.20.3\nvenvtool==20.36.0\n", "requirements.txt": "runner\n"}
 
     def test_the_dependent_moves_in_the_same_group_by_the_smallest_step(self):
         p = self.plan(HELD, self.FILES)

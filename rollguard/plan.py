@@ -221,6 +221,12 @@ class EditMiss(ValueError):
     """An edit found nothing to change, so applying it would only pretend to fix something."""
 
 
+def read_exact(path: Path) -> str:
+    """The text with its own line endings. read_text turns CRLF into LF, so writing it back changed every line."""
+    with path.open(encoding="utf-8", newline="") as f:
+        return f.read()
+
+
 def edit_miss(root: Path, ch: Change) -> str:
     """Why `ch` can't be rendered as a real edit, or "" when every declaration site changes."""
     try:
@@ -244,7 +250,8 @@ def edit_package_json(text: str, pkg: str, spec: str, new: str) -> str:
 def edit_npm_override(text: str, pkg: str, version: str) -> str:
     data = json.loads(text)
     data.setdefault("overrides", {})[pkg] = version
-    return json.dumps(data, indent=2) + "\n"
+    out = json.dumps(data, indent=2) + "\n"
+    return out.replace("\n", "\r\n") if "\r\n" in text else out
 
 
 def edit_dockerfile(text: str, line: int, old_ref: str, new_ref: str) -> str:
@@ -307,13 +314,13 @@ def edit_dockerfile_arg(text: str, line: int, old: str, new: str) -> str:
     return "".join(lines)
 
 
-def render(root: Path, changes: list[Change]) -> dict[str, str]:
-    """Return {relative file: new text} for a set of changes."""
+def render(root: Path, changes: list[Change], exact: bool = False) -> dict[str, str]:
+    """Return {relative file: new text} for a set of changes. exact: with each file's own line endings, to write back."""
     files: dict[str, str] = {}
 
     def text(rel: str) -> str:
         if rel not in files:
-            files[rel] = (root / rel).read_text(encoding="utf-8")
+            files[rel] = read_exact(root / rel) if exact else (root / rel).read_text(encoding="utf-8")
         return files[rel]
 
     for ch in changes:
@@ -354,7 +361,7 @@ def _new_ref(ch: Change) -> str:
 def unified_diff(root: Path, files: dict[str, str]) -> str:
     out = []
     for rel, new in sorted(files.items()):
-        old = (root / rel).read_text(encoding="utf-8")
+        old, new = (root / rel).read_text(encoding="utf-8"), new.replace("\r\n", "\n")
         out += difflib.unified_diff(old.splitlines(keepends=True), new.splitlines(keepends=True),
                                     fromfile=f"a/{rel}", tofile=f"b/{rel}")
     return "".join(out)

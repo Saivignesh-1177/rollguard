@@ -19,7 +19,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .sbom import SKIP_DIRS, Component, normalize_pypi
+from .sbom import SKIP_DIRS, Component, dev_name, normalize_pypi
 
 # distribution name -> import names, used when no installed metadata says otherwise. A name missing
 # here and from the metadata is unknown, never guessed: a wrong guess would turn into a false
@@ -593,8 +593,11 @@ def assess(c: Component, idx: ImportIndex, parents_of: dict[str, set[str]], symb
                                 f"{dyn[0]}, so no package can be shown unused", dyn[:3])
     # an imported library can load a declared runtime dependency itself for an optional feature (Pillow for a
     # Django ImageField); only a development-only package, or one that only such packages need, is shown unused
-    if needed := next((m.name for m in chain if _k(m) in (runtime or ())), None):
-        return Reach("unknown", f"import use could not be established: {needed} is declared as a runtime dependency, "
+    if needed := next((m for m in chain if _k(m) in (runtime or ())), None):
+        src = Path(needed.source)
+        declared = src.suffix == ".txt" and not dev_name(src.stem)
+        what = "is declared as a runtime dependency" if declared else "is not shown to be needed for development only"
+        return Reach("unknown", f"import use could not be established: {needed.name} {what}, "
                                 "and a library the code imports can load it for an optional feature without the "
                                 "code naming it")
     if idx.unread:
@@ -612,10 +615,9 @@ def _k(c: Component) -> str:
 
 
 def runtime_keys(comps: list[Component], ecosystem: str) -> set[str]:
-    """The packages the project declares for use at run time, for `assess`.
+    """The packages that may be needed at run time, for `assess`: every entry not marked development-only.
 
-    Only uv.lock and package-lock.json say which entries are direct. An entry from any other source that
-    is not marked development-only (a poetry.lock without categories, a package only Syft found) counts.
+    An entry that is not direct counts too: an extra (fastapi[standard]), an npm alias or a peer brings in a
+    package that no dependency list names as such. A uv.lock entry always counts; its groups are not read.
     """
-    return {_k(c) for c in comps if c.ecosystem == ecosystem and not c.dev
-            and (c.direct or Path(c.source).name not in ("uv.lock", "package-lock.json"))}
+    return {_k(c) for c in comps if c.ecosystem == ecosystem and not c.dev}
