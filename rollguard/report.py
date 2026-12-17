@@ -131,7 +131,9 @@ def markdown(ev: dict) -> str:
                     "rolled-back": "ROLLED BACK"}.get(g["outcome"], g["outcome"])
             L.append(f"### {g['group']} [{g['risk']}] {g['title']}: {mark}")
             L.append("")
-            if any(c.get("lane") == "dev-major" for c in g["changes"]):
+            # only for a group made of lane changes: in a mixed group the note would speak for imported packages
+            # too, and each lane change already says so in its own reason
+            if g["changes"] and all(c.get("lane") == "dev-major" for c in g["changes"]):
                 L.append(f"- {planmod.DEV_MAJOR}.")
             if any(c.get("lane") == "transitive-major" for c in g["changes"]):
                 L.append(f"- {planmod.TRANSITIVE_MAJOR}.")

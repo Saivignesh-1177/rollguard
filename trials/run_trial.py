@@ -121,7 +121,7 @@ def summarize(result: dict, scan_ev: dict | None, plan_ev: dict | None, apply_ev
 
 
 DEFERRAL_CATEGORY = (       # first match wins; the text is what plan.py writes as the deferral reason
-    ("deferred_policy", ("deferred by policy",)),
+    ("deferred_policy", ("deferred by policy", "the dev-major lane is on, but nothing in apply tests")),
     ("blocked", ("no released version clears these advisories within the constraints", "co-upgrade not possible")),
     ("no_fixed_version", ("no fixed version: ",)),
     # a package another package pulls in: mostly npm packages whose clean version is a major jump, which

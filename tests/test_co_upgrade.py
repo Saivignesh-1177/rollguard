@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from rollguard import config, coupgrade, plan, registry, verify
+from rollguard import config, coupgrade, plan, reach, registry, verify
 from rollguard.net import Fetcher
 from rollguard.scan import run_scan
 
@@ -114,12 +114,24 @@ class MajorJumpSetsTheRisk(Case):
     FILES = {**BlockedByADependent.FILES, "app.py": "import os\n"}
 
     def test_unimported_package_needing_a_major_is_deferred_by_policy_with_the_reason(self):
-        p = self.plan(self.WORLD, self.FILES)
+        # "not imported" needs known import names; these made-up packages are not installed anywhere
+        with mock.patch.dict(reach.PY_IMPORT_NAMES, {"locker": ["locker"], "venvtool": ["venvtool"]}):
+            p = self.plan(self.WORLD, self.FILES)
         self.assertEqual(p.groups, [])
         why = p.deferred[0]["reason"]
         self.assertIn("it needs a major upgrade (venvtool 20.36.0 -> 21.0.0 because venvtool 20.36.0 requires "
                       "locker<3.21,>=3.20)", why)
         self.assertIn("deferred by policy", why)
+
+    def test_the_lane_takes_the_set_only_when_apply_can_test_it(self):
+        # proves: with dev_major on, a set nothing tests stays deferred and says why; a set the tests judge is planned
+        for can, groups in (("tests", 1), ("none", 0)):
+            with self.subTest(can), mock.patch.dict(reach.PY_IMPORT_NAMES, {"locker": ["locker"], "venvtool": ["venvtool"]}), \
+                    mock.patch.object(plan, "verified_by", lambda g, cfg, root: can):
+                p = self.plan(self.WORLD, self.FILES, dev_major=True)
+                self.assertEqual(len(p.groups), groups)
+                if not groups:
+                    self.assertIn("the dev-major lane is on, but nothing in apply tests this set", p.deferred[0]["reason"])
 
     def test_imported_package_gets_a_risky_coupled_group(self):
         p = self.plan(self.WORLD, {**self.FILES, "app.py": "import locker\n"})

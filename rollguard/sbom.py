@@ -262,6 +262,11 @@ def parse_uv_lock(path: Path, root: Path) -> list[Component]:
 
 
 # ------------------------------------------------------------------ npm
+def _deps(entry: dict, key: str) -> dict:
+    """A dependency table of a lock entry; one of another shape ([], a string) counts as empty."""
+    return entry[key] if isinstance(entry.get(key), dict) else {}
+
+
 def parse_package_lock(path: Path, root: Path) -> list[Component]:
     data = json.loads(path.read_text(encoding="utf-8"))
     rel = path.relative_to(root).as_posix()
@@ -269,15 +274,16 @@ def parse_package_lock(path: Path, root: Path) -> list[Component]:
     pkgs = data.get("packages")
     if pkgs:
         root_entry = pkgs.get("", {})
-        direct = {**root_entry.get("dependencies", {}), **root_entry.get("optionalDependencies", {})}
-        dev_direct = root_entry.get("devDependencies", {})
+        direct = {**_deps(root_entry, "dependencies"), **_deps(root_entry, "optionalDependencies")}
+        dev_direct = _deps(root_entry, "devDependencies")
         # parents: which installed package depends on which name
         dependents: dict[str, list[str]] = {}
         for p, meta in pkgs.items():
             if not p:
                 continue
             pname = meta.get("name") or p.rsplit("node_modules/", 1)[-1]
-            for dep in {**meta.get("dependencies", {}), **meta.get("optionalDependencies", {})}:
+            # peers too: react-dom is nobody's dependency and is loaded by next, which names it as a peer
+            for dep in {**_deps(meta, "dependencies"), **_deps(meta, "optionalDependencies"), **_deps(meta, "peerDependencies")}:
                 dependents.setdefault(dep, []).append(pname)
         for p, meta in pkgs.items():
             if not p.startswith("node_modules/") and "/node_modules/" not in p:
@@ -291,7 +297,8 @@ def parse_package_lock(path: Path, root: Path) -> list[Component]:
                 name=name, version=meta.get("version"), ecosystem="npm", source=rel,
                 direct=is_direct, dev=bool(meta.get("dev")),
                 spec=direct.get(name) or dev_direct.get(name) or "",
-                parents=sorted(set(dependents.get(name, []))),
+                # a package installed under another name ("lodash4": "npm:lodash@4") is depended on by that name
+                parents=sorted({*dependents.get(name, []), *dependents.get(p.rsplit("node_modules/", 1)[-1], [])}),
             ))
         return out
 
