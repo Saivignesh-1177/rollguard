@@ -208,6 +208,79 @@ class HostileFiles(Base):
         self.assertNotIn("dump.json", opened)
 
 
+class RuntimeDependencies(Base):
+    """Regression: a runtime dependency that an imported library loads for an optional feature read "not imported"."""
+
+    def verdict(self, name, runtime, parents=None):
+        for d in ("Django", "Pillow", "devtool", "unusedlib", "childlib"):
+            self.dist(d, top="PIL" if d == "Pillow" else None)
+        self.files({"app.py": "import django\nfrom django.db import models\nphoto = models.ImageField()\n"})
+        c = comp(name)
+        r = reach.assess(c, reach.scan_imports(self.root), parents or {}, runtime=runtime)
+        return r, vex.build("proj", [finding(c, r)])["statements"][0]["status"]
+
+    def test_a_runtime_dependency_nothing_imports_is_not_shown_unused(self):
+        # proves: Pillow, which Django imports itself for an ImageField, gets no not_affected statement
+        r, status = self.verdict("pillow", runtime={"django", "pillow"})
+        self.assertEqual(r.status, "unknown")
+        self.assertIn("pillow is declared as a runtime dependency", r.detail)
+        self.assertNotEqual(status, "not_affected")
+
+    def test_a_development_only_package_nothing_imports_is_still_shown_unused(self):
+        # proves: the verdict the dev-major lane and the deferral policy rest on is kept where it holds
+        r, status = self.verdict("devtool", runtime={"django", "pillow"})
+        self.assertEqual((r.status, status), ("not-imported", "not_affected"))
+        self.assertIn("names searched for: devtool", r.detail)
+
+    def test_a_package_only_a_development_package_needs_is_shown_unused(self):
+        r, _ = self.verdict("childlib", runtime={"django"}, parents={"childlib": {"devtool"}})
+        self.assertEqual(r.status, "not-imported")
+
+    def test_a_package_an_unimported_runtime_dependency_needs_is_not_shown_unused(self):
+        # proves: the runtime rule follows the dependency graph, so a child never contradicts its parent
+        r, status = self.verdict("childlib", runtime={"django", "unusedlib"}, parents={"childlib": {"unusedlib"}})
+        self.assertEqual(r.status, "unknown")
+        self.assertIn("unusedlib is declared as a runtime dependency", r.detail)
+        self.assertNotEqual(status, "not_affected")
+
+    def test_without_the_runtime_set_the_verdict_is_as_before(self):
+        self.assertEqual(self.verdict("pillow", runtime=None)[0].status, "not-imported")
+
+    def test_which_requirements_files_are_development_only(self):
+        # proves: the file name decides, on whole words, so "latest" and "devices" are not "test" and "dev"
+        dev = ("requirements-dev.txt", "dev-requirements.txt", "requirements/test.txt", "requirements_docs.txt",
+               "requirements.lint.txt", "requirements/CI.txt")
+        runtime = ("requirements.txt", "requirements/base.txt", "requirements-prod.txt", "requirements-latest.txt",
+                   "devices.txt", "requirements-contest.txt")
+        self.files({name: "somepkg==1.0\n" for name in dev + runtime})
+        got = {name: sbom.parse_requirements(self.root / name, self.root)[0].dev for name in dev + runtime}
+        self.assertEqual(got, {**dict.fromkeys(dev, True), **dict.fromkeys(runtime, False)})
+
+    def test_a_file_included_from_a_development_file_keeps_its_own_kind(self):
+        self.files({"requirements-dev.txt": "-r requirements.txt\ndevtool==1.0\n", "requirements.txt": "django==4.2\n"})
+        got = {c.name: c.dev for c in sbom.parse_requirements(self.root / "requirements-dev.txt", self.root)}
+        self.assertEqual(got, {"django": False, "devtool": True})
+
+    def test_which_inventory_entries_count_as_runtime(self):
+        # proves: a lock that does not say what is direct (poetry.lock) cannot make a main package "unused"
+        def c(name, source, direct, dev=False, eco="PyPI"):
+            return Component(name=name, version="1.0", ecosystem=eco, source=source, direct=direct, dev=dev)
+        comps = [c("Pillow", "poetry.lock", False), c("pytest", "poetry.lock", False, dev=True),
+                 c("Django", "requirements.txt", True), c("black", "requirements-dev.txt", True, dev=True),
+                 c("idna", "uv.lock", False), c("httpx", "uv.lock", True),
+                 c("express", "package-lock.json", True, eco="npm"), c("qs", "package-lock.json", False, eco="npm"),
+                 c("jest", "package-lock.json", True, dev=True, eco="npm")]
+        self.assertEqual(reach.runtime_keys(comps, "PyPI"), {"pillow", "django", "httpx"})
+        self.assertEqual(reach.runtime_keys(comps, "npm"), {"express"})
+
+    def test_a_pin_declared_for_runtime_and_for_development_is_a_runtime_dependency(self):
+        # proves: folding a pyproject.toml runtime pin into its requirements-dev.txt twin does not hide it
+        self.files({"requirements-dev.txt": "pillow==10.0.0\n",
+                    "pyproject.toml": '[project]\nname = "app"\ndependencies = [\n    "pillow==10.0.0",\n]\n'})
+        [c] = [c for c in sbom.inventory(self.root, use_syft=False) if c.name == "pillow"]
+        self.assertEqual((c.dev, len(c.also_declared)), (False, 1))
+
+
 class VexNotes(unittest.TestCase):
     def build(self, outcome, steps, reason="why"):
         c = comp("pytest", version="7.0.0")

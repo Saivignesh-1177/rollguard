@@ -1,10 +1,13 @@
 """The opt-in dev-major lane: majors of packages nothing imports, verified by the tests, rolled back on failure.
 
-The shape: an advisory stays open because the fix is a major upgrade of a package the import scan
-found no path to (virtualenv, pytest, pip). The flask-app demo has it with pyjwt.
+The shape: an advisory stays open because the fix is a major upgrade of a development-only package the
+import scan found no path to (virtualenv, pytest, pip). A copy of the flask-app demo with pyjwt pinned
+in requirements-dev.txt has it: a runtime dependency is never shown unused, so the pin has to be a dev one.
 """
+import atexit
 import contextlib
 import io
+import shutil
 import sys
 import tempfile
 import unittest
@@ -20,8 +23,21 @@ from rollguard.prioritize import Finding
 from rollguard.scan import run_scan
 
 ROOT = Path(__file__).resolve().parents[1]
-DEMO = ROOT / "examples" / "flask-app"
 FIX = ROOT / "tests" / "fixtures" / "cache"
+
+
+def dev_copy() -> Path:
+    """The flask-app demo with its unused pyjwt pin moved from requirements.txt to requirements-dev.txt."""
+    root = Path(tempfile.mkdtemp()) / "flask-app"
+    atexit.register(shutil.rmtree, root.parent, ignore_errors=True)
+    shutil.copytree(ROOT / "examples" / "flask-app", root)
+    lines = (root / "requirements.txt").read_text().splitlines(keepends=True)
+    (root / "requirements.txt").write_text("".join(ln for ln in lines if "pyjwt" not in ln))
+    (root / "requirements-dev.txt").write_text("".join(ln for ln in lines if "pyjwt" in ln))
+    return root
+
+
+DEMO = dev_copy()
 
 
 def demo_plan(**policy):

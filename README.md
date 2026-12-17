@@ -4,13 +4,15 @@
 
 Formerly SUTURE. Rollguard is unrelated to SUTURE, the 2021 academic research tool from seclab-ucr.
 
-**Upgrades vulnerable dependencies with the smallest change that clears the advisories, runs your tests, and rolls the change back on its own when it breaks something.** Across three demo apps it fixed 60 of 82 findings and rolled back 1 of 7 upgrade groups when the tests failed.
+**Upgrades vulnerable dependencies with the smallest change that clears the advisories, runs your tests, and rolls the change back on its own when it breaks something.** Across three demo apps it fixed 72 of 82 findings and rolled back 1 of 8 upgrade groups when the tests failed.
 
 [![CI](https://github.com/Saivignesh-1177/rollguard/actions/workflows/ci.yml/badge.svg)](https://github.com/Saivignesh-1177/rollguard/actions/workflows/ci.yml) [![release](https://img.shields.io/github/v/release/Saivignesh-1177/rollguard)](https://github.com/Saivignesh-1177/rollguard/releases) [![license](https://img.shields.io/github/license/Saivignesh-1177/rollguard)](LICENSE)
 
 <img src="docs/demo.svg" width="100%" alt="Terminal recording of a real run: rollguard scans examples/flask-app (33 findings), applies G1, rolls back the Flask 3 major upgrade when the tests fail with ImportError, keeps the same-major fallback G2b, and rescans.">
 
-The recording above is a real run on the bundled Flask demo. The full text is
+The recording above is a real run on the bundled Flask demo, made on
+2026-12-07. Since then the leftover pyjwt pin is upgraded as a third group
+(see Results); the full text of the run of 2026-12-17 is
 in [docs/demo.txt](docs/demo.txt) and the report it wrote, including the
 failing test output for the rolled-back group, is
 [docs/demo/flask-app/report.md](docs/demo/flask-app/report.md).
@@ -43,7 +45,7 @@ and the CISA KEV list is downloaded; nothing else leaves the machine. Add
 This is a real run on the bundled Flask demo from a wheel installed into a
 fresh venv (offline, from the recorded advisory data in
 `tests/fixtures/cache`; the path in the first line is shortened and the second
-diff is cut):
+and third diffs are cut):
 
 ```text
 $ cd examples/flask-app && rollguard quickstart --offline --cache ../../tests/fixtures/cache
@@ -84,7 +86,9 @@ G2 [risky] major upgrade flask 2.2.2 -> 3.1.3 + werkzeug 2.2.2 -> 3.1.9 (coupled
    fallback if it fails: werkzeug 2.2.2 -> 2.3.8 (minor); clears 3, leaves 7
    ...
 
-deferred: pyjwt 1.7.1: fix needs a major upgrade to 2.15.0 and the import scan found no path to the package; deferred by policy (see VEX not_affected)
+G3 [risky] major upgrade pyjwt 1.7.1 -> 2.15.0
+   pyjwt 1.7.1 -> 2.15.0 (major); clears 12, leaves 0
+   ...
 
 next steps:
   rollguard scan . --explain    every finding with the reasoning behind its score
@@ -100,12 +104,15 @@ On my laptop it ended with:
 
 ```text
   G1 kept
+  G2 major upgrade flask 2.2.2 -> 3.1.3 + werkzeug 2.2.2 -> 3.1.9 (coupled: flask 3.1.3 requires werkzeug>=3.1.0): applied, verifying
   G2 rolled back: tests failed: exit 1: python -m unittest discover -s tests; reinstalling previous state
   trying fallback G2b
   G2b fallback flask 2.2.2 -> 2.2.5 + werkzeug 2.2.2 -> 2.3.8: applied, verifying
   G2b kept
+  G3 major upgrade pyjwt 1.7.1 -> 2.15.0: applied, verifying
+  G3 kept
 rescanning the remediated workspace
-found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20, scan 0.05s, apply 35.73s
+found 33, groups kept 3, applied unverified 0, rolled back 1, fixed 25, remaining 8, scan 1.08s, apply 208.58s
 ```
 
 Rollguard is not on PyPI yet. Use the git URL above.
@@ -125,7 +132,7 @@ The first prints 33 findings with a sentence per score component, the second
 the grouped upgrade plan as unified diffs. Neither changes anything.
 
 The full loop, which installs packages with pip into a throwaway worktree and
-runs the demo's tests (needs network for pip, 2 to 3 minutes on my laptop):
+runs the demo's tests (needs network for pip, 3 to 5 minutes on my laptop):
 
 ```bash
 python -m rollguard apply examples/flask-app --offline --cache tests/fixtures/cache --no-syft --out-dir out
@@ -158,11 +165,14 @@ Stdlib only. Python 3.10+. No API keys.
 I ran `python -m rollguard apply examples/<name> --out-dir docs/demo/<name>` on
 the three demo targets on 2026-12-07, online with an empty Rollguard cache, on a
 Windows 11 laptop with 8 GB RAM (pip and npm package caches and the two Alpine images were already local). The
+flask-app row is from a rerun on 2026-12-17 on the same laptop, with the
+advisory data recorded in `tests/fixtures/cache` (`--offline --no-syft`), after
+runtime dependencies stopped being written off as unused. The
 full reports are committed under [docs/demo/](docs/demo/).
 
 | target | found | groups kept | rolled back | findings fixed (rescan) | still open | scan | apply + verify | wall |
 |---|---|---|---|---|---|---|---|---|
-| [flask-app](examples/flask-app) | 33 in 5 of 5 packages | 2 | 1 | 13 | 20 | 31.5 s | 53.7 s | 88 s |
+| [flask-app](examples/flask-app) | 33 in 5 of 5 packages | 3 | 1 | 25 | 8 | 0.2 s | 299.6 s | 319 s |
 | [express-app](examples/express-app) | 23 in 9 of 65 packages | 3 | 0 | 21 | 2 | 13.6 s | 36.2 s | 53 s |
 | [docker-base](examples/docker-base) | 26 in 5 of 11 OS packages | 1 | 0 | 26 | 0 | 13.1 s | 15.4 s | 31 s |
 
@@ -181,10 +191,11 @@ Flask 3.0 removed `flask.Markup` and the demo app still imports it, which is
 exactly the kind of break a version bot ships as a red PR. Rollguard rolled G2
 back, reinstalled, and tried the fallback G2b: flask 2.2.5 plus werkzeug
 2.3.8, the best fixes inside the current major lines. Tests passed, kept. The
-leftover pyjwt 1.7.1 has 12 advisories, but nothing in the app imports it and
-the only fix is a major upgrade, so it was deferred and written to VEX as
-`not_affected`. The 20 still open are those 12 plus 7 Werkzeug and 1 Flask
-advisories that need the major upgrade, which now needs a one-line code
+leftover pyjwt 1.7.1 has 12 advisories and nothing in the app imports it. It
+is still a runtime pin, and a runtime pin is never written off as unused, so
+its major upgrade to 2.15.0 ran as its own group G3: tests and the behaviour
+probe passed, kept, all 12 cleared. The 8 still open are 7 Werkzeug and 1
+Flask advisories that need the major upgrade, which now needs a one-line code
 change (`from markupsafe import Markup`) by a human.
 
 **express-app.** G1 took express 4.17.1 to 4.20.0 and lodash 4.17.15 to
@@ -203,18 +214,17 @@ not the whole truth: Alpine 3.14 has been end of life since 2023-05-01
 (endoflife.date), the advisory feed stops tracking a branch at EOL, and the
 real fix is moving release line, which Rollguard deferred to a human.
 
-### Rerun for this README (2026-12-07, same laptop, offline advisory data from `tests/fixtures/cache`)
+### Rerun for this README (2026-12-17, same laptop, offline advisory data from `tests/fixtures/cache`)
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest discover -s tests` (rerun 2026-12-17, Python 3.13.2) | `Ran 321 tests` ... `OK` | 123 s |
-| `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
-| `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
-| `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
+| `python -m unittest discover -s tests` (Python 3.13.2) | `Ran 331 tests` ... `OK` | 359 s |
+| `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 3.8 s |
+| `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, G3 risky pyjwt major | 2.8 s |
+| `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 3, applied unverified 0, rolled back 1, fixed 25, remaining 8` | 319 s wall, of which apply 299.6 s |
 
-The apply rerun reproduced the table row above: same groups kept, same
-rollback, same 13 fixed and 20 still open. Almost all of the time is pip installing
-three package sets into the workspace virtualenv. The full
+The apply rerun is the run behind the flask-app row above. Almost all of the
+time is pip installing four package sets into the workspace virtualenv. The full
 console output is [docs/demo.txt](docs/demo.txt).
 
 ## Why this exists
@@ -313,10 +323,12 @@ python -m rollguard plan examples/flask-app --offline --cache tests/fixtures/cac
 
 ### The dev-major lane (opt in)
 
-By default a fix that needs a major upgrade of a package the import scan
-found no path to is deferred by policy, and the OpenVEX file marks the
-advisory `not_affected` (`vulnerable_code_not_in_execute_path`). The packages
-this fits are test runners and build tools: virtualenv, pytest, pip.
+By default a fix that needs a major upgrade of a development-only package
+the import scan found no path to is deferred by policy, and the OpenVEX file
+marks the advisory `not_affected` (`vulnerable_code_not_in_execute_path`).
+The packages this fits are test runners and build tools: virtualenv, pytest,
+pip. A package the project declares for run time is never shown unused (see
+"Runtime dependencies" below), so its major is planned and left to the tests.
 
 How often that verdict comes up depends on what the scan can read. In the
 field trial of 2026-12-17 (20 open source projects, 508 advisories, workflow
@@ -389,15 +401,33 @@ notebooks, and files with no extension that start with a Python shebang. An
 import of a submodule counts for the package (`google.protobuf.json_format`
 is protobuf).
 
-What this still cannot see, and so can still mark `not_affected` wrongly: a
-Python package that an imported library loads for an optional feature and
-that nothing else names. Django's `ImageField` loads Pillow, FastAPI's form
-parsing loads python-multipart, `pandas.read_excel` loads openpyxl. No list
-closes that class. Read a `not_affected` statement for a direct dependency as
-"nothing imports or names it", which is what its impact statement says, and
-check the listed names by hand before you rely on it. Imports inside test
-files (`tests/`, `test_*.py`, `*_test.py`) do not count as use by the
-product.
+Runtime dependencies. A library the code imports can load another package
+for an optional feature with no mention of it anywhere in the project:
+Django's `ImageField` loads Pillow, FastAPI's form parsing loads
+python-multipart, `pandas.read_excel` loads openpyxl. No list closes that
+class, so a package the project declares for run time is never shown unused,
+and neither is a package only such a dependency needs. When nothing imports
+it the verdict is `unknown`, its major upgrade is planned as an ordinary
+risky group that the tests judge, and no `not_affected` statement is
+written. Only a development-only package, or one that only development-only
+packages need, can be `not-imported`. Development-only means:
+
+- `devDependencies` in package.json and entries marked `dev` in
+  package-lock.json
+- `[project.optional-dependencies]` in pyproject.toml
+- the `dev` category in a poetry.lock that records categories
+- a requirements file named for development work: `requirements-dev.txt`,
+  `dev-requirements.txt`, `requirements/test.txt` (the words dev, develop,
+  development, test, tests, testing, lint, doc, docs, ci and typing, set off
+  by `-`, `_` or `.`)
+
+A package declared both ways counts as a runtime dependency. Where the
+inventory does not say which entries are direct (a poetry.lock, a package
+only Syft found), every entry not marked development-only counts as one.
+uv.lock does not mark development groups, so every direct entry in it counts.
+
+Imports inside test files (`tests/`, `test_*.py`, `*_test.py`) do not count
+as use by the product.
 
 A `not-imported` verdict lists the names that were searched for, so the
 claim behind a `not_affected` statement can be checked by hand.

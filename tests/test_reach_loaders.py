@@ -21,9 +21,9 @@ from rollguard.net import Fetcher
 from rollguard.prioritize import Finding, reach_dict
 from rollguard.sbom import Component
 from rollguard.scan import run_scan
+from tests.test_dev_major import DEMO      # the demo with pyjwt as a development-only pin
 
 ROOT = Path(__file__).resolve().parents[1]
-DEMO = ROOT / "examples" / "flask-app"
 FIX = ROOT / "tests" / "fixtures" / "cache"
 
 
@@ -315,7 +315,7 @@ class LanePolicy(unittest.TestCase):
             res, p = demo_plan(dev_major=True)
         self.assertFalse(any(c.lane for g in p.groups for c in g.changes))
         why = next(d for d in p.deferred if d["package"] == "pyjwt")["reason"]
-        self.assertIn("the dev-major lane is on, but nothing in apply tests requirements.txt", why)
+        self.assertIn("the dev-major lane is on, but nothing in apply tests requirements-dev.txt", why)
         self.assertNotIn("`--dev-major`", report.markdown(report.evidence(res, p)))   # no advice to turn on what is on
 
     def test_unknown_reach_is_planned_like_an_import_and_says_why(self):

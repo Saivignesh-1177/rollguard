@@ -399,7 +399,7 @@ class Reach:
 
 
 def assess(c: Component, idx: ImportIndex, parents_of: dict[str, set[str]], symbols: list[str] | None = None,
-           graph_known: bool = True) -> Reach:
+           graph_known: bool = True, runtime: set[str] | None = None) -> Reach:
     if c.kind in ("base-image", "os-package"):
         return Reach("unknown", "operating system package in the container image; import scanning does not apply")
     if c.ecosystem not in ("PyPI", "npm"):
@@ -465,6 +465,12 @@ def assess(c: Component, idx: ImportIndex, parents_of: dict[str, set[str]], symb
     if dyn := idx.dynamic.get(c.ecosystem):
         return Reach("unknown", f"import use could not be established: first-party code imports by a computed name at "
                                 f"{dyn[0]}, so no package can be shown unused", dyn[:3])
+    # an imported library can load a declared runtime dependency itself for an optional feature (Pillow for a
+    # Django ImageField); only a development-only package, or one that only such packages need, is shown unused
+    if needed := next((m.name for m in chain if _k(m) in (runtime or ())), None):
+        return Reach("unknown", f"import use could not be established: {needed} is declared as a runtime dependency, "
+                                "and a library the code imports can load it for an optional feature without the "
+                                "code naming it")
     checked = sorted({*import_names(c, idx)[0], *_commands(c, idx)})
     return Reach("not-imported", f"no import in {idx.files_scanned} first-party source files and no imported package depends on it "
                                  f"(names searched for: {', '.join(checked)})")
@@ -472,3 +478,13 @@ def assess(c: Component, idx: ImportIndex, parents_of: dict[str, set[str]], symb
 
 def _k(c: Component) -> str:
     return normalize_pypi(c.name) if c.ecosystem == "PyPI" else c.name
+
+
+def runtime_keys(comps: list[Component], ecosystem: str) -> set[str]:
+    """The packages the project declares for use at run time, for `assess`.
+
+    Only uv.lock and package-lock.json say which entries are direct. An entry from any other source that
+    is not marked development-only (a poetry.lock without categories, a package only Syft found) counts.
+    """
+    return {_k(c) for c in comps if c.ecosystem == ecosystem and not c.dev
+            and (c.direct or Path(c.source).name not in ("uv.lock", "package-lock.json"))}
