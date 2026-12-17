@@ -623,7 +623,6 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             plan.deferred.append({"package": c.name, "version": c.version, "findings": [f.id for f in os_findings],
                                   "source": c.source, "reason": "no newer tag found in the same family"})
 
-    fold_same_pins(low, risky, leads, together)
     coupled = []
     if cfg["policy"].get("co_upgrade", True):
         saved = ({src: list(chs) for src, chs in low.items()}, list(risky), list(plan.deferred))
@@ -635,6 +634,8 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             plan.deferred += [b["entry"] for b in blocked if id(b["entry"]) not in done]
             plan.notes.append(f"co-upgrade pass failed ({type(e).__name__}: {e}); the fixes it would have planned "
                               f"together with other pins stay as they were, planned alone or deferred")
+    # after the pass, so a set takes the pin of its own environment and the same pin elsewhere keeps its own fix
+    fold_same_pins(low, risky, together)
 
     # A pin in pyproject.toml is the input of the uv.lock next to it. Editing one without
     # regenerating the other leaves them disagreeing, so the lock is regenerated in the same group,
@@ -733,7 +734,7 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
     return plan
 
 
-def fold_same_pins(low: dict, risky: list, leads: dict, together) -> None:
+def fold_same_pins(low: dict, risky: list, together) -> None:
     """One change for the same pin moving to the same target in manifests that are installed together.
 
     requirements-bootstrap.txt and requirements.txt both pin setuptools==80.10.1. As two groups the
@@ -749,7 +750,8 @@ def fold_same_pins(low: dict, risky: list, leads: dict, together) -> None:
     def same(a: Change, b: Change) -> bool:
         return (a.ecosystem == b.ecosystem == "PyPI" and a.mode == b.mode == "pin" and a.source != b.source
                 and normalize_pypi(a.package) == normalize_pypi(b.package)
-                and (a.current, a.target) == (b.current, b.target) and together(a.source, b.source))
+                and (a.current, a.target) == (b.current, b.target)
+                and all(together(src, b.source) for src in [a.source, *(x["source"] for x in a.also)]))
 
     entries = [(ch, None) for src in sorted(low) for ch in low[src]] + sorted(
         ((ch, fb) for ch, fb, _ in risky), key=lambda x: x[0].source)
@@ -764,7 +766,6 @@ def fold_same_pins(low: dict, risky: list, leads: dict, together) -> None:
         if first[1] is not None and fb is not None and same(first[1], fb):
             fold(first[1], fb)
         gone.add(id(ch))
-        leads.pop(id(ch), None)
     if gone:
         for src in list(low):
             low[src] = [ch for ch in low[src] if id(ch) not in gone]
@@ -949,9 +950,8 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
                 for m in others.values() for c in mine[m.name] if c.version in m.current):
             continue   # majors that are each planned already: couple_risky joins them and keeps both fallbacks
         # the same pin of the package being fixed in another manifest of this environment moves too
-        folded = lead.also if it["kind"] == "planned" else comp.also_declared
         twins = [c for c in sorted(mine.get(me, []), key=lambda c: (c.source, c.line))
-                 if c.version == current and c.source != home and {"source": c.source, "line": c.line} not in folded]
+                 if c.version == current and c.source != home]
         sites = [(me, home)] + [(me, c.source) for c in twins] + \
                 [(n, c.source) for n, m in others.items() for c in mine[n] if c.version in m.current]
         taken = sorted({n for n, src in sites if (n, src) in claimed})
@@ -976,7 +976,7 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
         why = "; ".join(dict.fromkeys(m.why for m in others.values() if m.why))
         # `together` is not transitive: a base file can be installed with a dev file and with a docs file that are
         # never installed with each other. One group editing both can pass no single install, so it is not built.
-        files = sorted({src for ch in chs for src in [ch.source, *(x["source"] for x in ch.also)]})
+        files = sorted({ch.source for ch in chs})
         apart = next(((a, b) for i, a in enumerate(files) for b in files[i + 1:] if not together(a, b)), None)
         if apart:
             split = (f"the pins that have to move sit in {apart[0]} and {apart[1]}, which pin a package differently "
@@ -1015,9 +1015,8 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
             if old is not None:
                 fallback.append(take_out(old, keep_low=True))
         fallback = [fb for fb in fallback if fb is not None]
-        for ch in chs:      # a folded change also moves the pin in its extra edit sites
-            for src in [ch.source, *(s["source"] for s in ch.also)]:
-                claimed[(normalize_pypi(ch.package), src)] = ch.target
+        for ch in chs:
+            claimed[(normalize_pypi(ch.package), ch.source)] = ch.target
         out.append({"changes": chs, "fallback": fallback, "why": why, "top": it["top"]})
     return out
 

@@ -126,8 +126,8 @@ class SamePinInTwoFiles(Case):
 
 
 
-class FoldedSitesAreClaimed(Case):
-    def test_a_later_set_does_not_edit_a_pin_an_earlier_set_moves_as_a_folded_site(self):
+class OnePinOneEdit(Case):
+    def test_a_later_set_does_not_edit_a_pin_an_earlier_set_moves_in_a_second_file(self):
         # regression for b81fab4: a pin folded into a change as an extra file was not claimed, so a later set
         # edited the same line a second time
         world = World(
@@ -136,7 +136,7 @@ class FoldedSitesAreClaimed(Case):
             requires={("apkg", "1.1"): {"dkit": ">=2.0"}, ("apkg", "1.2"): {"dkit": ">=2.0"},
                       ("lpkg", "1.1"): {"apkg": ">=1.2"}},
             advisories=[("apkg", "1.1"), ("lpkg", "1.1")])
-        # a and b are installed together, b and c too, a and c not (xpkg differs): apkg in b is folded into a's change
+        # a and b are installed together, b and c too, a and c not (xpkg differs): apkg moves in a and in b
         p = self.plan(world, {"requirements-a.txt": "apkg==1.0\ndkit==1.0\nxpkg==1.0\n",
                               "requirements-b.txt": "apkg==1.0\n",
                               "requirements-c.txt": "lpkg==1.0\nxpkg==2.0\n",
@@ -145,13 +145,14 @@ class FoldedSitesAreClaimed(Case):
                  for s in [c.source, *(x["source"] for x in c.also)]]
         self.assertEqual(len(edits), len(set(edits)), edits)   # no pin is edited by two groups
         [cg] = [g for g in p.groups if g.coupled]
-        self.assertEqual(cg.changes[0].also, [{"source": "requirements-b.txt", "line": 1}])
+        self.assertEqual(sorted((c.source, c.target) for c in cg.changes if c.package == "apkg"),
+                         [("requirements-a.txt", "1.1"), ("requirements-b.txt", "1.1")])
         self.assertNotIn(("requirements-b.txt", "apkg", "1.2"),
                          [(c.source, c.package, c.target) for g in p.groups for c in g.changes])
 
-    def test_a_set_is_not_made_across_a_folded_file_and_one_never_installed_with_it(self):
-        # proves: the installed-together check looks at folded files too. lead is pinned in a and b (b folded
-        # into a's change); its fix needs plug moved in c, and b and c are never one install (x differs)
+    def test_a_set_is_not_made_across_two_files_that_are_never_installed_together(self):
+        # proves the installed-together check looks at every file the lead is pinned in. lead is pinned in a and b;
+        # its fix needs plug moved in c, and b and c are never one install (x differs)
         world = World(versions={"lead": ["1.0", "1.1"], "plug": ["1.2", "1.5"], "x": ["1.0", "2.0"]},
                       requires={("lead", "1.1"): {"plug": ">=1.5"}}, advisories=[("lead", "1.1")])
         p = self.plan(world, {"requirements-a.txt": "lead==1.0\n",
@@ -160,6 +161,35 @@ class FoldedSitesAreClaimed(Case):
                               "app.py": "import lead, plug, x\n"})
         self.assertEqual([g for g in p.groups if g.coupled], [])
         self.assertEqual([(c.package, c.target) for g in p.groups for c in g.changes], [("lead", "1.1")])
+
+    WORLD = World(versions={"lead": ["1.0", "1.1"], "plug": ["1.0", "1.1", "1.2"], "x": ["1.0", "2.0"]},
+                  requires={("lead", "1.1"): {"plug": ">=1.2"}}, advisories=[("lead", "1.1"), ("plug", "1.1")])
+    APP = {"app.py": "import lead, plug, x\n"}
+
+    def sites(self, p):
+        return sorted((s, c.package, c.target) for g in p.groups for c in g.changes
+                      for s in [c.source, *(x["source"] for x in c.also)])
+
+    def test_two_files_never_installed_together_are_not_folded_through_a_third(self):
+        # proves one group never edits b and c, which pin x differently, only because both go with a
+        p = self.plan(self.WORLD, {"requirements-a.txt": "plug==1.0\n", "requirements-b.txt": "plug==1.0\nx==1.0\n",
+                                   "requirements-c.txt": "plug==1.0\nx==2.0\n", **self.APP})
+        for g in p.groups:
+            files = {s for c in g.changes for s in [c.source, *(x["source"] for x in c.also)]}
+            self.assertFalse({"requirements-b.txt", "requirements-c.txt"} <= files, files)
+        self.assertEqual(self.sites(p), [(f"requirements-{f}.txt", "plug", "1.1") for f in "abc"])
+
+    def test_a_set_takes_its_pin_out_of_a_fold_and_the_other_file_keeps_its_fix(self):
+        # proves no line is edited twice and no fix is lost when a set needs one of two files with the same pin:
+        # lead (c) is installed with b and not with a, and needs plug 1.2 where the plan moves plug to 1.1
+        for first, second in (("a", "b"), ("b", "a")):      # either file may be the one that held the folded change
+            with self.subTest(first=first):
+                p = self.plan(self.WORLD, {
+                    f"requirements-{first}.txt": "plug==1.0\nx==1.0\n", f"requirements-{second}.txt": "plug==1.0\n",
+                    "requirements-c.txt": "lead==1.0\nx==2.0\n", **self.APP})
+                self.assertEqual(self.sites(p), sorted([(f"requirements-{first}.txt", "plug", "1.1"),
+                                                        (f"requirements-{second}.txt", "plug", "1.2"),
+                                                        ("requirements-c.txt", "lead", "1.1")]))
 
 
 if __name__ == "__main__":

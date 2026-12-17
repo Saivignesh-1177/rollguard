@@ -14,8 +14,9 @@ solve() starts from one move and follows these two rules until nothing is violat
 
 Every added move is checked the same way, so the result is closed. Lowest first keeps every jump as
 small as it can be, and nothing moves that no rule forces. One exception: a dependent the plan
-already moves somewhere (virtualenv going to its own fixed 21.x) is tried at that version first. The set is bounded (`max_set`); past the
-bound, or when no release satisfies a rule, solve() returns the exact constraint that blocks.
+already moves somewhere (virtualenv going to its own fixed 21.x) is tried at that version first. The
+set is bounded (`max_set`); past the bound, or when no release satisfies a rule, solve() returns the
+exact constraint that blocks.
 
 Only pins that are installed together count. A requirements file that pins some package at a
 different version than the file being fixed cannot be installed next to it, so it describes another
