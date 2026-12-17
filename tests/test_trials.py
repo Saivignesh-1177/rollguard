@@ -128,8 +128,8 @@ class OfflineTrial(unittest.TestCase):
             r = json.loads((Path(td) / "result.json").read_text(encoding="utf-8"))
             cfg = json.loads((Path(td) / "rollguard.json").read_text(encoding="utf-8"))
         self.assertEqual(r["scan"]["findings"], 33)
-        self.assertEqual(len(r["plan"]["groups"]), 2)
-        self.assertEqual(r["plan"]["deferred"][0]["package"], "pyjwt")
+        self.assertEqual(len(r["plan"]["groups"]), 3)        # the pyjwt major is planned: a runtime pin is never shown unused
+        self.assertEqual(r["plan"]["deferred"], [])
         self.assertEqual(r["rollguard_errors"], [])
         self.assertEqual(r["steps"]["verify"]["exit"], 0)
         self.assertEqual(cfg["test_command"][:2], ["bash", "-c"])

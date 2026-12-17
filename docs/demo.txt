@@ -1,13 +1,21 @@
 $ python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft
+note: CISA KEV catalog 2026.12.04 (1814 entries)
 P2  57  CVE-2023-30861         flask 2.2.2  [imported]
 P2  56  CVE-2024-56201         jinja2 3.1.2  [indirect]
 P2  56  CVE-2024-34069         werkzeug 2.2.2  [indirect]
 P2  55  CVE-2023-32681         requests 2.25.1  [imported]
+P2  54  CVE-2026-102268        pyjwt 1.7.1  [unknown]
 P2  53  CVE-2023-25577         werkzeug 2.2.2  [indirect]
 P2  52  CVE-2024-56326         jinja2 3.1.2  [indirect]
+P2  52  GHSA-pxh4-856f-4h89    pyjwt 1.7.1  [unknown]
 P2  52  CVE-2024-49767         werkzeug 2.2.2  [indirect]
+P2  49  CVE-2022-29217         pyjwt 1.7.1  [unknown]
+P2  48  CVE-2026-32597         pyjwt 1.7.1  [unknown]
 P2  48  CVE-2024-35195         requests 2.25.1  [imported]
 P2  48  CVE-2024-47081         requests 2.25.1  [imported]
+P2  47  CVE-2026-102267        pyjwt 1.7.1  [unknown]
+P2  47  CVE-2026-48526         pyjwt 1.7.1  [unknown]
+P2  45  CVE-2025-45768         pyjwt 1.7.1  [unknown]
 P2  45  CVE-2023-46136         werkzeug 2.2.2  [indirect]
 P3  43  CVE-2026-27205         flask 2.2.2  [imported]
 P3  43  CVE-2024-22195         jinja2 3.1.2  [indirect]
@@ -19,24 +27,16 @@ P3  43  CVE-2025-66221         werkzeug 2.2.2  [indirect]
 P3  43  CVE-2026-102598        werkzeug 2.2.2  [indirect]
 P3  42  CVE-2026-21860         werkzeug 2.2.2  [indirect]
 P3  42  CVE-2026-27199         werkzeug 2.2.2  [indirect]
+P3  39  CVE-2026-101917        pyjwt 1.7.1  [unknown]
+P3  37  CVE-2026-102269        pyjwt 1.7.1  [unknown]
+P3  35  CVE-2026-102270        pyjwt 1.7.1  [unknown]
+P3  34  CVE-2026-48522         pyjwt 1.7.1  [unknown]
+P3  32  CVE-2026-48524         pyjwt 1.7.1  [unknown]
 P3  31  CVE-2023-23934         werkzeug 2.2.2  [indirect]
-P4  23  CVE-2026-102268        pyjwt 1.7.1  [not-imported]
-P4  22  GHSA-pxh4-856f-4h89    pyjwt 1.7.1  [not-imported]
-P4  21  CVE-2022-29217         pyjwt 1.7.1  [not-imported]
-P4  20  CVE-2026-102267        pyjwt 1.7.1  [not-imported]
-P4  20  CVE-2026-32597         pyjwt 1.7.1  [not-imported]
-P4  20  CVE-2026-48526         pyjwt 1.7.1  [not-imported]
-P4  19  CVE-2025-45768         pyjwt 1.7.1  [not-imported]
-P4  16  CVE-2026-101917        pyjwt 1.7.1  [not-imported]
-P4  15  CVE-2026-102269        pyjwt 1.7.1  [not-imported]
-P4  14  CVE-2026-102270        pyjwt 1.7.1  [not-imported]
-P4  14  CVE-2026-48522         pyjwt 1.7.1  [not-imported]
-P4  13  CVE-2026-48524         pyjwt 1.7.1  [not-imported]
-5 components, 33 findings, 0.34s
-note: CISA KEV catalog 2026.12.04 (1814 entries)
-[exit 0, 1.64s]
+5 components, 33 findings, 0.38s
+[exit 0, 3.76s]
 $ python -m rollguard apply examples/flask-app --offline --cache tests/fixtures/cache --no-syft --out-dir out
-scan: 33 findings in 0.18s; plan: 2 groups, 1 deferred
+scan: 33 findings in 0.21s; plan: 3 groups, 0 deferred
 G1 [low] patch/minor bumps in requirements.txt
    jinja2 3.1.2 -> 3.1.6 (patch); clears 5, leaves 0
    requests 2.25.1 -> 2.33.0 (minor); clears 4, leaves 0
@@ -70,20 +70,32 @@ G2 [risky] major upgrade flask 2.2.2 -> 3.1.3 + werkzeug 2.2.2 -> 3.1.9 (coupled
  requests==2.25.1
  # left over from an auth experiment, nothing imports it any more
 
-deferred: pyjwt 1.7.1: fix needs a major upgrade to 2.15.0 and the import scan found no path to the package; deferred by policy (see VEX not_affected)
-workspace: git at C:\rollguard-demo-tmp\rollguard-ws-agaf62cs\wt\examples\flask-app on branch rollguard/remediate-20261207-133153
+G3 [risky] major upgrade pyjwt 1.7.1 -> 2.15.0
+   pyjwt 1.7.1 -> 2.15.0 (major); clears 12, leaves 0
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -4,4 +4,4 @@
+ jinja2==3.1.2
+ requests==2.25.1
+ # left over from an auth experiment, nothing imports it any more
+-pyjwt==1.7.1
++pyjwt==2.15.0
+
+workspace: git at C:\rollguard-demo-tmp\rollguard-ws-9p_qulx6\wt\examples\flask-app on branch rollguard/remediate-20261217-072652
 baseline: install, tests, smoke, behaviour
   G1 patch/minor bumps in requirements.txt: applied, verifying
-  G1 kept (a63dd32)
+  G1 kept (5347bbe)
   G2 major upgrade flask 2.2.2 -> 3.1.3 + werkzeug 2.2.2 -> 3.1.9 (coupled: flask 3.1.3 requires werkzeug>=3.1.0): applied, verifying
   G2 rolled back: tests failed: exit 1: python -m unittest discover -s tests; reinstalling previous state
   trying fallback G2b
   G2b fallback flask 2.2.2 -> 2.2.5 + werkzeug 2.2.2 -> 2.3.8: applied, verifying
-  G2b kept (7499b45)
+  G2b kept (69a1efd)
+  G3 major upgrade pyjwt 1.7.1 -> 2.15.0: applied, verifying
+  G3 kept (f97619f)
 rescanning the remediated workspace
-found 33, groups kept 2, rolled back 1, fixed 13, remaining 20, scan 0.18s, apply 154.49s
+found 33, groups kept 3, applied unverified 0, rolled back 1, fixed 25, remaining 8, scan 0.21s, apply 299.55s
 report: out/report.md
-[exit 0, 159.53s]
+[exit 0, 319.18s]
 $ grep -m1 -o "ImportError: cannot import name.*" out/report.md
 ImportError: cannot import name 'Markup' from 'flask' (<workspace>\.rollguard-venv\Lib\site-packages\flask\__init__.py)
-[exit 0, 0.33s]
+[exit 0, 3.30s]

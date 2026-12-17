@@ -45,7 +45,7 @@ class FlaskDemo(unittest.TestCase):
         self.assertEqual(status["flask"], "imported")
         self.assertEqual(status["requests"], "imported")
         self.assertEqual(status["werkzeug"], "indirect")   # through flask's requires_dist
-        self.assertEqual(status["pyjwt"], "not-imported")
+        self.assertEqual(status["pyjwt"], "unknown")        # a runtime pin nothing imports: not shown unused
 
     def test_scores_are_sorted_and_explained(self):
         scores = [f.score for f in self.res.findings]
@@ -68,18 +68,30 @@ class FlaskDemo(unittest.TestCase):
         self.assertIn("-flask==2.2.2", g2.diff)
         self.assertIn("+flask==3.1.3", g2.diff)
 
-    def test_unreachable_major_is_deferred(self):
-        d = [x for x in self.plan.deferred if x["package"] == "pyjwt"]
+    def test_a_runtime_pin_nothing_imports_is_planned_and_left_to_the_tests(self):
+        # the pin sits in requirements.txt, so a library the app imports could load it; the major is its own group
+        self.assertEqual(self.plan.deferred, [])
+        g3 = self.plan.groups[2]
+        self.assertEqual((g3.risk, g3.kind), ("risky", "deps"))
+        self.assertEqual([(c.package, c.target, c.bump, c.lane) for c in g3.changes], [("pyjwt", "2.15.0", "major", "")])
+
+    def test_a_development_only_major_nothing_imports_is_deferred(self):
+        # the same pin in requirements-dev.txt can be shown unused, and the default policy defers its major
+        from tests.test_dev_major import DEMO
+        res = run_scan(DEMO, config.load(DEMO), self.f, use_syft=False)
+        d = [x for x in plan.build_plan(res, self.f).deferred if x["package"] == "pyjwt"]
         self.assertEqual(len(d), 1)
         self.assertIn("deferred by policy", d[0]["reason"])
+        na = [s for s in vex.build("flask-demo", res.findings)["statements"] if s["status"] == "not_affected"]
+        self.assertEqual(len(na), 12)
+        self.assertTrue(all(s["justification"] == "vulnerable_code_not_in_execute_path" for s in na))
+        self.assertTrue(all("pyjwt" in s["products"][0]["subcomponents"][0]["@id"] for s in na))
 
     def test_vex(self):
         doc = vex.build("flask-demo", self.res.findings)
         self.assertEqual(doc["@context"], "https://openvex.dev/ns/v0.2.0")
-        na = [s for s in doc["statements"] if s["status"] == "not_affected"]
-        self.assertTrue(na)
-        self.assertTrue(all(s["justification"] == "vulnerable_code_not_in_execute_path" for s in na))
-        self.assertTrue(all("pyjwt" in s["products"][0]["subcomponents"][0]["@id"] for s in na))
+        # nothing in the demo is shown unused, so no statement claims not_affected
+        self.assertEqual([s for s in doc["statements"] if s["status"] == "not_affected"], [])
         aff = [s for s in doc["statements"] if s["status"] == "affected"]
         self.assertTrue(all("action_statement" in s for s in aff))
 
