@@ -64,6 +64,20 @@ class APinAlreadyMoving(Case):
         self.assertTrue(all(len(g.changes) <= 2 for g in p.groups if g.coupled), moves(p))
         self.assertIn("more than 2 pins", " ".join(d["reason"] for d in p.deferred))
 
+    def test_a_planned_fix_keeps_the_companion_it_needs_when_the_second_check_fails(self):
+        # proves: fixme 1.1 needs holder 1.1. When dep's planned 1.5 also clashes, and moving dep on is past the
+        # limit or not possible, fixme still moves with holder and its reason names the clash
+        for dep, limit, why in ((["1.0", "1.5", "1.6"], 2, "more than 2 pins"), (["1.0", "1.5"], 4, "dep 1.5 requires fixme<1.1")):
+            with self.subTest(dep=dep, limit=limit):
+                w = World(versions={"fixme": ["1.0", "1.1"], "holder": ["1.0", "1.1"], "dep": dep},
+                          requires={("fixme", "1.1"): {"holder": ">=1.1"}, ("dep", "1.5"): {"fixme": "<1.1"}},
+                          advisories=[("fixme", "1.1"), ("dep", "1.5")])
+                p = self.plan(w, {**FILES, "requirements.txt": "fixme==1.0\nholder==1.0\ndep==1.0\n"}, co_upgrade_max=limit)
+                self.assertIn([("fixme", "1.0", "1.1"), ("holder", "1.0", "1.1")], [sorted(g) for g in moves(p)])
+                [lead] = [c for g in p.groups for c in g.changes if c.package == "fixme"]
+                self.assertIn("expect a conflict at install: with the other planned upgrades in place, fixme 1.1 does not fit", lead.reason)
+                self.assertIn(why, lead.reason)
+
     def test_without_a_release_that_accepts_the_fix_the_plan_says_the_install_will_conflict(self):
         # proves: when nothing newer accepts the fix, both changes stay planned and the reason names the clash
         w = World(versions={"fixme": ["1.0", "1.1"], "dep": ["1.0", "1.5"]},
@@ -92,7 +106,7 @@ class APinAlreadyMoving(Case):
         p = self.plan(w, {"requirements.txt": "fixme==1.0\nholder==1.0\ndep==1.0\n", "app.py": "import fixme, dep, holder\n"})
         self.assertEqual(moves(p), [[("dep", "1.0", "1.5")]])
         [d] = p.deferred
-        self.assertIn("a pin that is already planned to move does not accept fixme 1.1", d["reason"])
+        self.assertIn("with the other planned upgrades in place, fixme 1.1 does not fit", d["reason"])
 
 
 class FallbackIsSplit(unittest.TestCase):
