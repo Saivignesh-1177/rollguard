@@ -317,9 +317,9 @@ def run_apply(root: Path, cfg: dict, the_plan: planmod.Plan, write: bool = False
         for g in the_plan.groups:
             gr = _try(ws, ver, g, baseline_out, log)
             res.groups.append(gr)
-            parts = split_retry(ws, ver, g, gr, baseline_out, log, cfg) if gr.outcome == "rolled-back" else []
-            res.groups += parts
-            if gr.outcome == "rolled-back" and g.fallback:
+            rolled = gr.outcome == "rolled-back"    # read first: split_retry relabels a split group "split"
+            res.groups += split_retry(ws, ver, g, gr, baseline_out, log, cfg) if rolled else []
+            if rolled and g.fallback:
                 log(f"  trying fallback {g.fallback.id}")
                 res.groups.append(_try(ws, ver, g.fallback, baseline_out, log))
         if followup is not None:

@@ -143,6 +143,7 @@ def cmd_apply(a) -> int:
     root, cfg, fetcher, res = _scan(a)
     if a.test_timeout:
         cfg["test_timeout"] = a.test_timeout
+    cfg["retry"] = cfg.get("retry") or {}
     if a.no_split:
         cfg["retry"]["split"] = False
     if a.split_attempts is not None:
