@@ -123,6 +123,16 @@ class MajorJumpSetsTheRisk(Case):
                       "locker<3.21,>=3.20)", why)
         self.assertIn("deferred by policy", why)
 
+    def test_the_lane_takes_the_set_only_when_apply_can_test_it(self):
+        # proves: with dev_major on, a set nothing tests stays deferred and says why; a set the tests judge is planned
+        for can, groups in (("tests", 1), ("none", 0)):
+            with self.subTest(can), mock.patch.dict(reach.PY_IMPORT_NAMES, {"locker": ["locker"], "venvtool": ["venvtool"]}), \
+                    mock.patch.object(plan, "verified_by", lambda g, cfg, root: can):
+                p = self.plan(self.WORLD, self.FILES, dev_major=True)
+                self.assertEqual(len(p.groups), groups)
+                if not groups:
+                    self.assertIn("the dev-major lane is on, but nothing in apply tests this set", p.deferred[0]["reason"])
+
     def test_imported_package_gets_a_risky_coupled_group(self):
         p = self.plan(self.WORLD, {**self.FILES, "app.py": "import locker\n"})
         [g] = p.groups

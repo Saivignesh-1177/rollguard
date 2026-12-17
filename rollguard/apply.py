@@ -153,7 +153,7 @@ def unverified_reason(g: planmod.Group, ver: Verifier, v: Verification) -> str:
     ran = {s.name for s in v.steps}
     gaps = []
     for ch in g.changes:
-        if ch.lane == "dev-major" and "tests" not in ran:
+        if ch.lane == "dev-major" and "tests" not in ran and ver.npm_dir(ch) not in ver.sub_tested:
             gaps.append(f"the dev-major lane leaves the major upgrade of {ch.package} to the tests, and no test step ran")
         if any(Path(lk).name == "poetry.lock" for lk in ch.relock) and not planmod.tests_use_poetry(ver.cfg):
             gaps.append("poetry regenerated the lock, but the tests did not install from poetry.lock (the install "

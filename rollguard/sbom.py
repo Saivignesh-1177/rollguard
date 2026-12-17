@@ -87,7 +87,7 @@ _REQ = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*([^;#]*)"
 
 
 # a requirements file named for development work: requirements-dev.txt, dev-requirements.txt, requirements/test.txt
-_DEV_REQS = re.compile(r"(?:^|[-_.])(?:dev|develop|development|tests?|testing|lint|docs?|ci|typing)(?:[-_.]|$)", re.I)
+_DEV_REQS = re.compile(r"(?:^|[-_.])(?:dev|develop|development|tests?|testing|lint|ci|typing)(?:[-_.]|$)", re.I)
 
 
 def parse_requirements(path: Path, root: Path, seen: set | None = None) -> list[Component]:
@@ -266,6 +266,11 @@ def parse_uv_lock(path: Path, root: Path) -> list[Component]:
 
 
 # ------------------------------------------------------------------ npm
+def _deps(entry: dict, key: str) -> dict:
+    """A dependency table of a lock entry; one of another shape ([], a string) counts as empty."""
+    return entry[key] if isinstance(entry.get(key), dict) else {}
+
+
 def parse_package_lock(path: Path, root: Path) -> list[Component]:
     data = json.loads(path.read_text(encoding="utf-8"))
     rel = path.relative_to(root).as_posix()
@@ -273,8 +278,8 @@ def parse_package_lock(path: Path, root: Path) -> list[Component]:
     pkgs = data.get("packages")
     if pkgs:
         root_entry = pkgs.get("", {})
-        direct = {**root_entry.get("dependencies", {}), **root_entry.get("optionalDependencies", {})}
-        dev_direct = root_entry.get("devDependencies", {})
+        direct = {**_deps(root_entry, "dependencies"), **_deps(root_entry, "optionalDependencies")}
+        dev_direct = _deps(root_entry, "devDependencies")
         # parents: which installed package depends on which name
         dependents: dict[str, list[str]] = {}
         for p, meta in pkgs.items():
@@ -282,8 +287,7 @@ def parse_package_lock(path: Path, root: Path) -> list[Component]:
                 continue
             pname = meta.get("name") or p.rsplit("node_modules/", 1)[-1]
             # peers too: react-dom is nobody's dependency and is loaded by next, which names it as a peer
-            for dep in {**meta.get("dependencies", {}), **meta.get("optionalDependencies", {}),
-                        **meta.get("peerDependencies", {})}:
+            for dep in {**_deps(meta, "dependencies"), **_deps(meta, "optionalDependencies"), **_deps(meta, "peerDependencies")}:
                 dependents.setdefault(dep, []).append(pname)
         for p, meta in pkgs.items():
             if not p.startswith("node_modules/") and "/node_modules/" not in p:
