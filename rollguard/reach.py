@@ -59,7 +59,9 @@ stream string_decoder sys timers tls trace_events tty url util v8 vm wasi worker
 
 def is_test_path(rel: Path) -> bool:
     parts = [p.lower() for p in rel.parts]
-    return any(p in ("test", "tests", "__tests__", "spec") for p in parts[:-1]) or \
+    # "spec" is where JavaScript keeps tests; in Python it is as often product code (api/spec/loader.py)
+    dirs = ("test", "tests", "__tests__") if parts[-1].endswith(".py") else ("test", "tests", "__tests__", "spec")
+    return any(p in dirs for p in parts[:-1]) or \
         re.match(r"^(test_.*|.*_test|.*\.test|.*\.spec)\.(py|js|mjs|cjs|ts)$", parts[-1]) is not None
 
 
@@ -77,21 +79,25 @@ class ImportIndex:
     py_plugins: dict[str, list[str]] = field(default_factory=dict)  # normalized distribution -> entry point groups
                                                                     # that another package loads by name
     commands: dict[str, list[str]] = field(default_factory=dict)  # package -> commands it installs (console scripts, npm bin)
-    no_bins: list[str] = field(default_factory=list)              # npm locks that record no command names (version 1)
+    bin_dirs: set[str] = field(default_factory=set)               # directories whose package-lock.json records command names
+    aliases: dict[str, list[str]] = field(default_factory=dict)   # npm package -> other names it is installed under
+    pins: dict[str, set[str]] = field(default_factory=dict)       # normalized PyPI distribution -> versions the project pins
+    words: set[str] | None = None                                 # every word in `mentions`, built on first use
 
 
 def _installed(paths: list[str] | None, read) -> None:
     """Call read(normalized name, distribution) for each installed distribution whose metadata can be read.
 
-    One with damaged metadata (bytes that are not text, a missing file) is skipped whole: it then
-    adds no names, and a package with no known names is reported as unknown, never as unused.
+    One with damaged metadata (bytes that are not text, a missing file, a RECORD the csv reader
+    refuses) is skipped whole: it then adds no names, and a package with no known names is reported
+    as unknown, never as unused. The files come from the scanned project, so any error is caught.
     """
     for d in md.distributions(**({"path": paths} if paths is not None else {})):
         try:
             name = d.metadata["Name"] if d.metadata else None
             if name:
                 read(normalize_pypi(str(name)), d)
-        except (UnicodeError, OSError, ValueError, KeyError, AttributeError, TypeError):
+        except Exception:
             continue
 
 
@@ -167,6 +173,23 @@ def _walk(root: Path, exts: tuple[str, ...]):
         yield p, rel
 
 
+def _python_script(p: Path) -> bool:
+    """A file with no extension that starts with a Python shebang (bin/fetch)."""
+    try:
+        with p.open("rb") as fh:
+            first = fh.readline(200)
+    except OSError:
+        return False
+    return first.startswith(b"#!") and b"python" in first
+
+
+def _saw(idx: "ImportIndex", module: str, where: str) -> None:
+    """Record an import under every dotted prefix: `import google.protobuf.message` uses google.protobuf."""
+    parts = module.split(".")
+    for i in range(1, len(parts) + 1):
+        idx.py.setdefault(".".join(parts[:i]), []).append(where)
+
+
 def _literal(node: ast.Call) -> str | None:
     a = node.args[0] if node.args else None
     return a.value if isinstance(a, ast.Constant) and isinstance(a.value, str) else None
@@ -189,31 +212,34 @@ def scan_imports(root: Path) -> ImportIndex:
         for into, got in ((idx.py_dists, names), (idx.py_versions, vers), (idx.commands, cmds), (idx.py_plugins, plugs)):
             for k, v in got.items():
                 into[k] = sorted(set(into.get(k, [])) | set(v))
-    for p, rel in _walk(root, ("", ".sh", ".yml", ".yaml", ".service", ".conf", ".json")):
+    for p, rel in _walk(root, RUN_EXTS):
+        # the name is checked before the file is read: a project can hold very large data files
+        if p.name not in ("package-lock.json", "package.json") and not _run_file(rel):
+            continue
         text = p.read_text(encoding="utf-8", errors="replace")
         if p.name == "package-lock.json":
-            _lock_bins(text, rel.as_posix(), idx)
+            _lock_bins(text, rel, idx)
             continue
         if p.name == "package.json":
             try:
                 text = "\n".join(map(str, (json.loads(text).get("scripts") or {}).values()))
-            except (ValueError, AttributeError):
+            except (ValueError, AttributeError, TypeError, RecursionError):
                 pass   # unparseable: keep the whole text, a name in it still counts
-        elif not RUN_FILE_RE.match(p.name):
-            continue
         idx.mentions.append((rel.as_posix(), text))
-    for p, rel in _walk(root, (".py", ".pyx", ".pxd", ".ipynb")):
+    for p, rel in _walk(root, (".py", ".pyx", ".pxd", ".ipynb", ".wsgi", "")):
+        if not p.suffix and not _python_script(p):
+            continue
         idx.files_scanned += 1
         text = p.read_text(encoding="utf-8", errors="replace")
         if p.suffix == ".ipynb":
             text = _notebook_code(text)
         try:
             tree = ast.parse(text)
-        except SyntaxError:  # Cython, Python 2, notebook magics: fall back to import lines, never skip the file
-            for m in re.finditer(r"^\s*(?:from|c?import)\s+([A-Za-z_][\w.]*)", text, re.M):
-                where = f"{rel.as_posix()}:{text.count(chr(10), 0, m.start()) + 1}"
-                idx.py.setdefault(m.group(1).split(".")[0], []).append(where)
-                idx.py.setdefault(m.group(1), []).append(where)
+        # Cython, Python 2, notebook magics, a NUL byte, nesting too deep to parse: fall back to import lines,
+        # never skip the file. [ \t], not \s: \s also eats newlines and makes a run of blank lines quadratic.
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            for m in re.finditer(r"^[ \t]*(?:from|c?import)[ \t]+([A-Za-z_][\w.]*)", text, re.M):
+                _saw(idx, m.group(1), f"{rel.as_posix()}:{text.count(chr(10), 0, m.start()) + 1}")
             idx.mentions.append((rel.as_posix(), text))
             continue
         docs = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
@@ -226,21 +252,20 @@ def scan_imports(root: Path) -> ImportIndex:
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for a in node.names:
-                    idx.py.setdefault(a.name.split(".")[0], []).append(f"{rel.as_posix()}:{node.lineno}")
-                    idx.py.setdefault(a.name, []).append(f"{rel.as_posix()}:{node.lineno}")
+                    _saw(idx, a.name, f"{rel.as_posix()}:{node.lineno}")
                     aliases[a.asname or a.name.split(".")[0]] = a.name.split(".")[0]
             elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
                 top = node.module.split(".")[0]
-                idx.py.setdefault(top, []).append(f"{rel.as_posix()}:{node.lineno}")
-                idx.py.setdefault(node.module, []).append(f"{rel.as_posix()}:{node.lineno}")
+                _saw(idx, node.module, f"{rel.as_posix()}:{node.lineno}")
                 for a in node.names:
                     idx.names.setdefault(top, set()).add(a.name)
+                    if a.name != "*":      # `from google import protobuf` imports the module google.protobuf
+                        idx.py.setdefault(f"{node.module}.{a.name}", []).append(f"{rel.as_posix()}:{node.lineno}")
             elif _dynamic_import(node, loaders):
                 spec = _literal(node)
                 where = f"{rel.as_posix()}:{node.lineno}"
                 if spec and not spec.startswith("."):
-                    idx.py.setdefault(spec.split(".")[0], []).append(where)
-                    idx.py.setdefault(spec, []).append(where)
+                    _saw(idx, spec, where)
                 elif not spec:
                     idx.dynamic.setdefault("PyPI", []).append(where)
         for node in ast.walk(tree):
@@ -250,6 +275,9 @@ def scan_imports(root: Path) -> ImportIndex:
     for p, rel in _walk(root, (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".vue", ".svelte", ".astro")):
         idx.files_scanned += 1
         text = p.read_text(encoding="utf-8", errors="replace")
+        # npm packages are loaded by name as a matter of course (a view engine, a database client, a webpack
+        # loader), so every name in the source counts, in a string or not
+        idx.mentions.append((rel.as_posix(), text))
         for m in spec_re.finditer(text):
             spec = m.group(1)
             if spec.startswith((".", "/", "node:")):
@@ -262,48 +290,81 @@ def scan_imports(root: Path) -> ImportIndex:
             idx.js.setdefault(pkg, []).append(f"{rel.as_posix()}:{line}")
         for m in re.finditer(r"""\b(?:require|import)\s*\(\s*(?!['"])[^\s)]""", text):
             idx.dynamic.setdefault("npm", []).append(f"{rel.as_posix()}:{text.count(chr(10), 0, m.start()) + 1}")
-        for m in re.finditer(r"\b(\w+)\s*=\s*require\(\s*['\"]([^'\"./][^'\"]*)['\"]\s*\)", text):
-            var, pkg = m.group(1), m.group(2)
-            for call in re.finditer(rf"\b{re.escape(var)}\.(\w+)", text):
-                idx.names.setdefault(pkg, set()).add(call.group(1))
+        bound = {m.group(1): m.group(2) for m in
+                 re.finditer(r"\b(\w+)\s*=\s*require\(\s*['\"]([^'\"./][^'\"]*)['\"]\s*\)", text)}
+        if bound:    # one pass over the file for all of them, not one pass per require
+            for call in re.finditer(r"\b(\w+)\.(\w+)", text):
+                if call.group(1) in bound:
+                    idx.names.setdefault(bound[call.group(1)], set()).add(call.group(2))
     return idx
 
 
-# files that start the deployed program: a package they name (gunicorn in CMD) runs with no import statement.
-# CI workflows are left out on purpose: tools they run are not in the product's execute path.
-RUN_FILE_RE = re.compile(r"^(Dockerfile|Containerfile|Procfile)(\..*)?$|^(docker-)?compose.*\.ya?ml$|.*\.(sh|service|conf)$", re.I)
+# Files that start or configure the deployed program: a package they name (gunicorn in CMD, uvicorn in a
+# Kubernetes manifest, uwsgi in app.yaml, `python -m flask` in a Makefile, bootstrap in a stylesheet) runs with
+# no import statement.
+RUN_EXTS = ("", ".sh", ".yml", ".yaml", ".service", ".conf", ".json", ".toml", ".ini", ".mk", ".scss", ".sass", ".less",
+            ".css", ".html", ".htm")
+RUN_FILE_RE = re.compile(r"^(Dockerfile|Containerfile|Procfile|Makefile|GNUmakefile|justfile|Taskfile)(\..*)?$|"
+                         r".*\.(sh|service|conf|ya?ml|toml|ini|mk|scss|sass|less|css|html?)$", re.I)
+# Left out on purpose. CI and developer tooling: what it runs is not in the product's execute path. Files that
+# list the dependencies themselves: every package is named there, which says nothing about its use.
+NOT_RUN_DIRS = {".github", ".circleci", ".gitlab", ".devcontainer", ".vscode", ".idea"}
+NOT_RUN_RE = re.compile(r"^(pyproject\.toml|poetry\.toml|uv\.toml|Cargo\.toml|tox\.ini|pytest\.ini|mypy\.ini|"
+                        r"\.pre-commit-config\.ya?ml|environment.*\.ya?ml|pnpm-lock\.yaml|pnpm-workspace\.yaml|"
+                        r".*\.lock\.ya?ml|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines.*\.yml|"
+                        r"bitbucket-pipelines\.yml|\.readthedocs\.ya?ml|mkdocs\.yml|codecov\.yml|\.codecov\.yml|"
+                        r"dependabot\.yml|renovate\.json)$", re.I)
 
 
-def _lock_bins(text: str, where: str, idx: ImportIndex) -> None:
-    """Commands each locked npm package installs: `tsc` comes from typescript, and a script runs the command."""
+def _run_file(rel: Path) -> bool:
+    return bool(RUN_FILE_RE.match(rel.name)) and not NOT_RUN_RE.match(rel.name) and not NOT_RUN_DIRS & set(rel.parts)
+
+
+def _lock_bins(text: str, rel: Path, idx: ImportIndex) -> None:
+    """Commands each locked npm package installs (`tsc` comes from typescript, and a script runs the command),
+    and the other names a package is installed under (`"lodash4": "npm:lodash@4"` is required as lodash4)."""
     try:
         packages = json.loads(text).get("packages")
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, TypeError, RecursionError):
         packages = None
     if not isinstance(packages, dict):   # a version 1 lock, or one that does not parse: no command names to go by
-        idx.no_bins.append(where)
         return
+    idx.bin_dirs.add(rel.parent.as_posix())
     for key, entry in packages.items():
-        bins = entry.get("bin") if isinstance(entry, dict) else None
-        name = key.rpartition("node_modules/")[2]
-        if not bins or not name:
+        if not isinstance(entry, dict):
             continue
-        got = list(bins) if isinstance(bins, dict) else [name.rpartition("/")[2]]   # a bare path: named after the package
-        idx.commands[name] = sorted(set(idx.commands.get(name, [])) | set(map(str, got)))
+        at = key.rpartition("node_modules/")[2]
+        name = entry.get("name") if isinstance(entry.get("name"), str) and entry.get("name") else at
+        if not name:
+            continue
+        if at and at != name:
+            idx.aliases[name] = sorted({*idx.aliases.get(name, []), at})
+        bins = entry.get("bin")
+        if bins:
+            got = list(bins) if isinstance(bins, dict) else [name.rpartition("/")[2]]   # a bare path: named after the package
+            idx.commands[name] = sorted(set(idx.commands.get(name, [])) | set(map(str, got)))
 
 
 def _notebook_code(text: str) -> str:
+    """The code cells of a notebook; the raw text when it is not shaped like one (then every line is searched)."""
     try:
-        cells = json.loads(text).get("cells", [])
-    except (ValueError, AttributeError):
+        src = "\n".join(c["source"] if isinstance(c["source"], str) else "".join(c["source"])
+                        for c in json.loads(text)["cells"] if c.get("cell_type") == "code")
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return text
-    src = "\n".join("".join(c.get("source", [])) for c in cells if c.get("cell_type") == "code")
     return "\n".join("" if ln.lstrip().startswith(("%", "!")) else ln for ln in src.splitlines())
 
 
 def _mentioned(names: list[str], idx: ImportIndex) -> str | None:
-    pats = [re.compile(rf"(?<![\w.-]){re.escape(n)}(?![\w-])") for n in names if n]
-    return next((where for where, text in idx.mentions if any(p.search(text) for p in pats)), None)
+    """Where a string or a run file names one of these, whatever the letter case (`pip install PyYAML`)."""
+    if idx.words is None:    # once per scan: most packages are named nowhere, and a set lookup shows that
+        idx.mentions = [(where, text.lower()) for where, text in idx.mentions]
+        idx.words = {w for _, text in idx.mentions for w in re.findall(r"\w+", text)}
+    live = [n for n in {n.lower() for n in names if n} if all(w in idx.words for w in re.findall(r"\w+", n))]
+    if not live:
+        return None
+    pat = re.compile("|".join(rf"(?<![\w.-]){re.escape(n)}(?![\w-])" for n in sorted(live)))
+    return next((where for where, text in idx.mentions if pat.search(text)), None)
 
 
 def _commands(c: Component, idx: ImportIndex) -> list[str]:
@@ -322,12 +383,12 @@ def import_names(c: Component, idx: ImportIndex | None = None) -> tuple[list[str
         meta = set(idx.py_dists.get(n, [])) if idx else set()
         # installed names speak for the pinned version only when that is the version installed: a stale venv
         # holding another release may list other modules. Still searched for, just not taken as the full list.
-        # shortcut: a parent from the dependency graph has no version here, so its installed names are trusted
-        # as they are; pass the resolved version in when the graph carries one.
-        same = not c.version or not idx or not idx.py_versions.get(n) or c.version in idx.py_versions[n]
+        # A parent from the dependency graph comes without a version: the project's own pins stand in for it.
+        want = {c.version} if c.version else (idx.pins.get(n, set()) if idx else set())
+        same = not want or not idx or not idx.py_versions.get(n) or want <= set(idx.py_versions[n])
         known = set(PY_IMPORT_NAMES.get(n, [])) | (meta if same else set())
         return (sorted(known | meta), True) if known else (sorted(meta | {n.replace("-", "_")}), False)
-    return [c.name], True
+    return sorted({c.name, *(idx.aliases.get(c.name, []) if idx else [])}), True
 
 
 @dataclass
@@ -396,9 +457,11 @@ def assess(c: Component, idx: ImportIndex, parents_of: dict[str, set[str]], symb
                 return Reach("unknown", f"import use could not be established: {m.name} is a driver that a framework "
                                         "loads from a URL scheme or a backend path (often set only at run time) "
                                         "without naming it, so no search of the source can show it unused")
-    elif idx.no_bins:
-        return Reach("unknown", f"import use could not be established: {idx.no_bins[0]} records no command names "
-                                "(lock version 1), so a package run as a command from an npm script cannot be shown unused")
+    elif Path(c.source).parent.as_posix() not in idx.bin_dirs:
+        return Reach("unknown", f"import use could not be established: no package-lock.json of version 2 or later "
+                                f"sits next to {c.source}, so the commands its packages install are not known "
+                                "(a version 1 lock records none), and a package run as a command from an npm "
+                                "script cannot be shown unused")
     if dyn := idx.dynamic.get(c.ecosystem):
         return Reach("unknown", f"import use could not be established: first-party code imports by a computed name at "
                                 f"{dyn[0]}, so no package can be shown unused", dyn[:3])

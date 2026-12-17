@@ -1,7 +1,7 @@
 """The opt-in dev-major lane: majors of packages nothing imports, verified by the tests, rolled back on failure.
 
-Trial: 63 advisories stayed open because the fix was a major upgrade of a package the import scan
-found no path to (virtualenv, pytest, pip, black). The flask-app demo has the same shape with pyjwt.
+The shape: an advisory stays open because the fix is a major upgrade of a package the import scan
+found no path to (virtualenv, pytest, pip). The flask-app demo has it with pyjwt.
 """
 import contextlib
 import io

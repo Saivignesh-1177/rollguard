@@ -130,13 +130,14 @@ class Reachability(unittest.TestCase):
         (root / "tests" / "test_x.py").write_text("import requests\n")
         (root / "web.js").write_text("const _ = require('lodash');\n_.template('x');\nimport x from '@scope/pkg/sub';\n"
                                      "const fs = require('fs');\n")
+        (root / "package-lock.json").write_text('{"lockfileVersion": 3, "packages": {}}')   # command names known: none
         self.idx = reach.scan_imports(root)
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def c(self, name, eco="PyPI"):
-        return Component(name=name, version="1", ecosystem=eco, source="x")
+        return Component(name=name, version="1", ecosystem=eco, source="package-lock.json" if eco == "npm" else "x")
 
     def test_python(self):
         self.assertEqual(reach.assess(self.c("PyYAML"), self.idx, {}).status, "imported")

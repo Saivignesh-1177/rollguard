@@ -122,7 +122,8 @@ class DynamicImports(Base):
 
     def test_a_computed_require_in_js(self):
         (self.root / "web.js").write_text("const m = require(driverName);\n")
-        r = reach.assess(Component(name="pg", version="1", ecosystem="npm", source="x"), self.scan("import os\n"), {})
+        (self.root / "package-lock.json").write_text('{"packages": {}}')
+        r = reach.assess(Component(name="pg", version="1", ecosystem="npm", source="package-lock.json"), self.scan("import os\n"), {})
         self.assertEqual(r.status, "unknown")
         self.assertIn("web.js:1", r.detail)
 

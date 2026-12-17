@@ -277,7 +277,9 @@ def parse_package_lock(path: Path, root: Path) -> list[Component]:
             if not p:
                 continue
             pname = meta.get("name") or p.rsplit("node_modules/", 1)[-1]
-            for dep in {**meta.get("dependencies", {}), **meta.get("optionalDependencies", {})}:
+            # peers too: react-dom is nobody's dependency and is loaded by next, which names it as a peer
+            for dep in {**meta.get("dependencies", {}), **meta.get("optionalDependencies", {}),
+                        **meta.get("peerDependencies", {})}:
                 dependents.setdefault(dep, []).append(pname)
         for p, meta in pkgs.items():
             if not p.startswith("node_modules/") and "/node_modules/" not in p:
@@ -291,7 +293,8 @@ def parse_package_lock(path: Path, root: Path) -> list[Component]:
                 name=name, version=meta.get("version"), ecosystem="npm", source=rel,
                 direct=is_direct, dev=bool(meta.get("dev")),
                 spec=direct.get(name) or dev_direct.get(name) or "",
-                parents=sorted(set(dependents.get(name, []))),
+                # a package installed under another name ("lodash4": "npm:lodash@4") is depended on by that name
+                parents=sorted({*dependents.get(name, []), *dependents.get(p.rsplit("node_modules/", 1)[-1], [])}),
             ))
         return out
 

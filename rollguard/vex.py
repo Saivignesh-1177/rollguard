@@ -75,7 +75,8 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
                 st["status_notes"] = f"Applied, unverified: {gap}. The rescan no longer matches the advisory, but " \
                                      f"no test or smoke check exercised the change."
             ran = lane_ran.get(f.package, [])
-            if lane.get(f.package) == "kept" and "tests" in ran:  # a kept fallback passed no tests at the major
+            # "unverified" can have another cause (a lock the tests do not install from) while the tests still ran
+            if lane.get(f.package) in ("kept", "unverified") and "tests" in ran:
                 st["status_notes"] = (st.get("status_notes", "") + " " if gap else "") + (
                     f"Major upgrade made in the opt-in dev-major lane: no application code imports {f.package}, "
                     f"and these verification steps ran and passed with the new version: {', '.join(ran)}. "
@@ -92,7 +93,8 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
                                       f"not a call graph; revisit if the code starts importing {f.package}.")
             if lane.get(f.package, "").startswith("rolled-back"):
                 st["impact_statement"] += (f" A major upgrade was tried in the opt-in dev-major lane and rolled back "
-                                           f"({lane[f.package].partition(': ')[2]}), so {f.package} stays at {f.version}.")
+                                           f"({lane[f.package].partition(': ')[2] or 'no reason recorded'}), "
+                                           f"so {f.package} stays at {f.version}.")
         else:
             st["products"] = [{"@id": product, "subcomponents": [{"@id": sub}]}]
             st["status"] = "affected"

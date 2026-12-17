@@ -857,7 +857,9 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
                 defer("it needs a major upgrade (" + ", ".join(f"{c.package} {c.current} -> {c.target}" for c in chs
                                                                if c.bump == "major") + f" because {why}) and {stop}")
                 continue
-            if not it["reachable"] and policy.get("dev_major"):
+            # the lane rests on the tests judging the upgrade, here as for a single major: only a set apply can test
+            if not it["reachable"] and policy.get("dev_major") and verified_by(
+                    Group(id="", title="", risk="risky", kind="deps", changes=chs), cfg, root) == "tests":
                 for ch in chs:      # with the dev-major lane present and on, its majors are labelled as such
                     fs = [f for f in scan.findings if normalize_pypi(f.package) == normalize_pypi(ch.package)]
                     # only a major the import scan saw as not imported; a companion without findings has no scan result
