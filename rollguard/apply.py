@@ -25,7 +25,7 @@ import shutil
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import plan as planmod
@@ -326,10 +326,19 @@ def run_apply(root: Path, cfg: dict, the_plan: planmod.Plan, write: bool = False
             gr = _try(ws, ver, g, baseline_out, log)
             res.groups.append(gr)
             rolled = gr.outcome == "rolled-back"    # read first: split_retry relabels a split group "split"
-            res.groups += split_retry(ws, ver, g, gr, baseline_out, log, cfg) if rolled else []
+            split = split_retry(ws, ver, g, gr, baseline_out, log, cfg) if rolled else []
+            res.groups += split
             if rolled and g.fallback:
-                log(f"  trying fallback {g.fallback.id}")
-                res.groups.append(_try(ws, ver, g.fallback, baseline_out, log))
+                # the split may already have moved some packages; their fallback edits would match nothing
+                moved = {c["package"] for r in split if r.outcome != "rolled-back" for c in r.changes}
+                fb = g.fallback
+                if moved:
+                    fb = replace(fb, changes=[c for c in fb.changes if c.package not in moved])
+                if fb.changes:
+                    log(f"  trying fallback {fb.id}")
+                    res.groups.append(_try(ws, ver, fb, baseline_out, log))
+                else:
+                    log(f"  fallback {fb.id} not tried: the split already kept every package it would move")
         if followup is not None:
             for g in followup(ws.project, len(the_plan.groups) + 1):
                 log(f"second pass {g.id}: {g.title}")
