@@ -58,6 +58,10 @@ redis hiredis django-redis pymongo motor pymemcache python-memcached pylibmc kom
                     "npm": frozenset("""pg pg-native pg-hstore pg-query-stream mysql mysql2 mariadb sqlite3 better-sqlite3
 sql.js tedious mssql oracledb odbc ibm_db snowflake-sdk mongodb redis ioredis
 ejs pug jade hbs handlebars express-handlebars mustache nunjucks twig eta marko dustjs-linkedin""".split())}
+# npm packages a compiler adds an import of to the code it writes (Babel, TypeScript's importHelpers, SWC, the JSX
+# runtime, .vue and .svelte files): the import is in the output, never in the source.
+COMPILER_IMPORTS = frozenset("""@babel/runtime @babel/runtime-corejs2 @babel/runtime-corejs3 babel-runtime regenerator-runtime
+core-js core-js-pure tslib @swc/helpers @oxc-project/runtime react preact vue svelte solid-js""".split())
 # npm plugins a host loads under a short name (`presets: ["@babel/env"]`, `extends: "airbnb"`) or by searching
 # node_modules (karma): no search for the package's own name can show one unused.
 NPM_PLUGIN_RE = re.compile(r"(?:^|[/-])(?:preset|plugin|config|loader|transform|reporter)(?:-|$)|^(?:karma|gulp|grunt)-")
@@ -131,6 +135,9 @@ def installed_import_names(paths: list[str] | None = None) -> dict[str, list[str
     return {k: sorted(v) for k, v in out.items()}
 
 
+SCRIPT_RE = re.compile(r"""^"?(?:\.\.|/|[A-Za-z]:)[^,\n]*[\\/](?:bin|Scripts)[\\/]([^\\/,"\n]+)""", re.M)
+
+
 def installed_entry_points(paths: list[str] | None = None) -> tuple[dict, dict, dict]:
     """Per normalized distribution: versions, commands it installs, and entry point groups a host loads by name.
 
@@ -156,6 +163,9 @@ def installed_entry_points(paths: list[str] | None = None) -> tuple[dict, dict, 
                 commands.setdefault(n, set()).add(ep.name)
             elif normalize_pypi(ep.group.split(".")[0]) != n:
                 plugins.setdefault(n, set()).add(ep.group)
+        # a command shipped as a script file (awscli's aws) has no entry point, only a path next to site-packages
+        for script in SCRIPT_RE.findall((d.read_text("RECORD") or "") + "\n" + (d.read_text("installed-files.txt") or "")):
+            commands.setdefault(n, set()).update((script, re.sub(r"\.(exe|cmd|bat|ps1|py|sh)$", "", script, flags=re.I)))
     _installed(paths, read)
     return versions, {k: sorted(v) for k, v in commands.items()}, {k: sorted(v) for k, v in plugins.items()}
 
@@ -182,17 +192,29 @@ def _interpreter_metadata() -> tuple:
 
 
 def _files(root: Path, idx: "ImportIndex") -> list[tuple[Path, Path]]:
-    """First-party files that are not tests. A directory that cannot be listed is recorded as unread."""
-    out = []
+    """First-party files that are not tests. A directory that cannot be listed is recorded as unread, and so is a
+    link that leaves the project: what it points to is not the project's to open, and it may name any package."""
+    out, top = [], root.resolve()
 
     def unreadable(e: OSError) -> None:
         idx.unread.append(Path(e.filename).relative_to(root).as_posix() if e.filename else ".")
     for at, dirs, files in os.walk(root, onerror=unreadable):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-        for f in files:
+        for f, is_dir in [*((f, False) for f in files), *((d, True) for d in dirs)]:
             p = Path(at, f)
             rel = p.relative_to(root)
-            if f not in SKIP_DIRS and not is_test_path(rel):
+            if f in SKIP_DIRS or is_test_path(rel / "_" if is_dir else rel):
+                continue
+            if p.is_symlink():
+                try:
+                    to = p.resolve().relative_to(top)
+                except (ValueError, OSError, RuntimeError):     # outside, or a link to itself
+                    if _readable(rel):
+                        idx.unread.append(f"{rel.as_posix()} (a link out of the project)")
+                    continue
+                if not _readable(to):       # config.yaml -> .env
+                    continue
+            if not is_dir:
                 out.append((p, rel))
     return sorted(out)
 
@@ -209,21 +231,29 @@ def _line_of(text: str):
     return lambda pos: bisect.bisect_left(ends, pos) + 1
 
 
+ESCAPE_RE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|(/)|[abfnrtv])")
+MAX_DOTS = 8     # dotted prefixes kept per word; with no limit, a file of dots costs 60 MB of memory per MB
+
+
 def _mention(idx: "ImportIndex", where: str, text: str) -> None:
     """Index every name the text could load, so that a verdict is a dictionary lookup.
 
     A name may be followed by a dot or a slash (flask.cli, bootstrap/scss) and not be the middle of a
     longer one (my-flask). Letter case does not count, nor does - against _ or . (`pip install PyYAML`).
     """
+    if "\\" in text:     # as JSON and JavaScript write them: "cd /srv\nflask run", "@babel\/core"
+        text += " " + ESCAPE_RE.sub(lambda m: chr(int(m[1], 16)) if m[1] else m[2] or " ", text)
     new = set(re.findall(r"(@[\w.-]+/)?([\w.-]+)", text.lower())) - idx.indexed
     idx.indexed |= new
     for scope, run in new:
-        for word in {run, scope[1:-1], run[2:] if run.startswith("-m") else ""}:      # `python -mflask`
-            while word:
-                for name in (word, scope + word):
+        for word in {run, scope[1:-1], run[2:] if re.match(r"-\w", run) else ""}:     # python -mflask, node -rdotenv/config
+            parts = word.split(".", MAX_DOTS)
+            for prefix in {word, *(".".join(parts[:i]) for i in range(1, len(parts)))}:
+                if not prefix or (prefix != word and len(prefix) > 214):     # the longest name npm allows
+                    continue
+                for name in (prefix, scope + prefix):
                     idx.mentioned.setdefault(name, where)
                     idx.mentioned.setdefault(re.sub(r"[-_.]+", "-", name), where)
-                word = word[:216].rpartition(".")[0]     # 214 characters is the longest name npm allows
 
 
 def _shebang(p: Path) -> str:
@@ -313,9 +343,9 @@ def _scan_python(text: str, rel: Path, idx: ImportIndex) -> None:
         return
     nodes = list(ast.walk(tree))
     docs = {id(n.value) for n in nodes if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
-    for s, n in {n.value: n.lineno for n in reversed(nodes) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+    for s, n in {n.value: n.lineno for n in reversed(nodes) if isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes))
                  and id(n) not in docs}.items():
-        _mention(idx, f"{at}:{n}", s)
+        _mention(idx, f"{at}:{n}", s if isinstance(s, str) else s.decode("utf-8", "replace"))     # run([b"flask"])
     aliases: dict[str, str] = {}
     loaders = {*LOADERS, *(a.asname for n in nodes if isinstance(n, ast.ImportFrom) for a in n.names
                            if a.name in LOADERS and a.asname)}
@@ -407,7 +437,9 @@ PACKAGE_JSON_NOT_USE = {"scripts", "dependencies", "devDependencies", "peerDepen
 # Every text file counts except these, so that a kind of file nobody thought of gives "unknown", not a false
 # "unused". Files that list the dependencies (every package is named there, which says nothing about its use) and
 # what Rollguard writes; prose; CI and developer tooling, which is not in the product's execute path; secrets.
-NOT_RUN_DIRS = {".github", ".circleci", ".gitlab", ".devcontainer", ".vscode", ".idea"}
+# The README lists them under "Files the scan does not search for names"; a test holds the two together.
+NOT_RUN_DIRS = {".github", ".circleci", ".gitlab", ".devcontainer", ".vscode", ".idea", ".ssh", ".gnupg"}
+LOGIN_DIRS = {".aws", ".docker", ".kube"}     # only their config file: an ECS task or a Dockerfile may sit beside it
 NOT_RUN_RE = re.compile(r"^(.*\.(txt|lock|lockb|lock\.ya?ml)|(requirements|constraints|base|dev|test|prod).*\.in|setup\.cfg|"
                         r"pnpm-lock\.yaml|pnpm-workspace\.yaml|npm-shrinkwrap\.json|(poetry|uv|Cargo)\.toml|"
                         r"rollguard\.json|evidence\.json|.*\.openvex\.json|.*\.(cdx|spdx)\.json|s?bom\.(json|xml)|"
@@ -415,12 +447,19 @@ NOT_RUN_RE = re.compile(r"^(.*\.(txt|lock|lockb|lock\.ya?ml)|(requirements|const
                         r"tox\.ini|pytest\.ini|mypy\.ini|\.pre-commit-config\.ya?ml|\.gitlab-ci\.yml|\.travis\.yml|"
                         r"(azure|bitbucket)-pipelines.*\.yml|\.readthedocs\.ya?ml|mkdocs\.yml|\.?codecov\.yml|"
                         r"dependabot\.yml|renovate\.json|\.coveragerc|\.gitignore|\.gitattributes|"
-                        r"\.env(\..*)?|\.envrc|\.npmrc|\.pypirc|\.netrc|id_[a-z0-9]+|.*\.(pem|key|p12|pfx|jks|keystore))$", re.I)
+                        r".*\.env|\.env[._-].*|\.envrc|\.npmrc|\.yarnrc(\.yml)?|\.pypirc|pip\.(conf|ini)|[._]netrc|"
+                        r"\.git-credentials|\.pgpass|\.htpasswd|\.dockercfg|\.vault[_-]pass.*|(credentials?|secrets?)(\.(json|ya?ml|toml|ini))?|"
+                        r".*\.tfvars(\.json)?|.*\.tfstate(\.backup)?|id_[a-z0-9]+|.*\.(pem|key|ppk|p12|pfx|jks|keystore|kdbx))$", re.I)
 MAX_TEXT = 2_000_000     # bytes; a larger file that is not source is data. The verdict says how many were left out.
 
 
 def _may_load(rel: Path) -> bool:
-    return not NOT_RUN_RE.match(rel.name) and not NOT_RUN_DIRS & set(rel.parts)
+    return not NOT_RUN_RE.match(rel.name) and not NOT_RUN_DIRS & set(rel.parts) and \
+        not (rel.parent.name in LOGIN_DIRS and rel.name in ("config", "config.json"))
+
+
+def _readable(rel: Path) -> bool:
+    return rel.suffix in PY_SOURCE | JS_SOURCE or _may_load(rel)
 
 
 def _task_tables(text: str) -> str:
@@ -574,6 +613,10 @@ def assess(c: Component, idx: ImportIndex, parents_of: dict[str, set[str]], symb
             return Reach("unknown", f"import use could not be established: {m.name} is a driver or engine that a framework "
                                     "loads from a URL scheme, a backend path or a file extension (often set only at run "
                                     "time) without naming it, so no search of the source can show it unused")
+        if c.ecosystem == "npm" and m.name in COMPILER_IMPORTS:
+            return Reach("unknown", f"import use could not be established: {m.name} is imported by code that a compiler "
+                                    "writes (Babel, TypeScript, SWC, the JSX transform), not by the source, so no search "
+                                    "of the source can show it unused")
     if c.ecosystem == "PyPI":
         for m in chain:
             if groups := _plugin_groups(_k(m), idx):

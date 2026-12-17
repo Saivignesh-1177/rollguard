@@ -338,8 +338,9 @@ own risky group of kind `dev-major`, after every other group:
   exercised by the test run itself; a linter or formatter the tests never
   call is not, so its upgrade passes untested.
 - Why it is still off by default: it is a major upgrade, and "nothing
-  imports it" is an import level check, not a call graph. A plugin loaded by
-  name or a command line tool called from a script is invisible to it.
+  imports it" is an import level check, not a call graph. The ways a package
+  runs with no import that Rollguard looks for are in the table below; the
+  limit it keeps is stated after it.
 - What protects you: the group is verified like any other. Install, tests,
   smoke check and behaviour probe run with the new version; a failure rolls
   it back and the same-major fallback, when there is one, is tried.
@@ -379,32 +380,55 @@ A package can also run with no import of its name. Each case below gives
 | how it is loaded | example | what Rollguard reads |
 |---|---|---|
 | a command or a setting in a file that is not source | `uvicorn` in a Kubernetes manifest, `flask run` in `Dockerfile.prod`, a preset in `.babelrc`, a builder in `angular.json` | every text file in the project except the ones listed below the table. A kind of file Rollguard does not know counts too. |
+| an import a compiler adds | Babel writes `require("@babel/runtime/...")`, TypeScript with `importHelpers` writes `tslib`, the JSX transform writes `react/jsx-runtime` | a fixed list of those packages (`@babel/runtime`, `core-js`, `regenerator-runtime`, `tslib`, `@swc/helpers`, `react`, `vue` and others): the source never shows the import, so one of them is never shown unused |
 | a driver behind a URL scheme or a backend path | `ENGINE: django.db.backends.postgresql`, `create_engine(os.environ["DATABASE_URL"])` load psycopg2; Sequelize loads `pg` | a fixed list of database, cache and broker drivers for PyPI and npm. The URL often exists only at run time, so a listed driver is never shown unused. |
 | a plugin behind an entry point | pytest loads every `pytest11` plugin by name | `entry_points.txt` of installed distributions; any group other than `console_scripts`, `gui_scripts` or one named after the distribution itself |
 | an npm plugin behind a short name | `extends: "airbnb"` loads eslint-config-airbnb; karma loads every `karma-*` it finds | the package's own name: one with `preset`, `plugin`, `config`, `loader`, `transform` or `reporter` as a word in it is never shown unused |
-| a command named unlike its package | `"build": "tsc"` runs typescript; `py.test` runs pytest | `bin` in `package-lock.json` (version 2 and 3), `console_scripts` in installed metadata. A `package.json` with no such lock next to it (a version 1 lock, a sub-project locked elsewhere) has no known commands, so nothing declared there is shown unused. |
+| a command named unlike its package | `"build": "tsc"` runs typescript; `py.test` runs pytest; `aws` runs awscli | `bin` in `package-lock.json` (version 2 and 3); in installed metadata, `console_scripts` and the script files `RECORD` lists. A `package.json` with no such lock next to it (a version 1 lock, a sub-project locked elsewhere) has no known commands, so nothing declared there is shown unused. |
 | an npm package named in the source | `client: 'acme-db'`, `res.render('index.ejs')`, `@import '~bootstrap/...'` | every name in JavaScript and TypeScript source, style sheets and templates, in a string or not |
 | an npm peer dependency | `react-dom`, which `next` loads and no package depends on | `peerDependencies` in the lock count as edges of the dependency graph |
 | an npm package installed under another name | `"lodash4": "npm:lodash@4"`, required as `lodash4` | the `name` of each lock entry against the folder it is installed in |
 | a package only one of those depends on | what psycopg, a plugin or `tsc` pulls in | the dependency graph |
 
-Files the scan does not search for names:
+Files the scan does not search for names (the exact patterns are `NOT_RUN_RE`,
+`NOT_RUN_DIRS` and `LOGIN_DIRS` in [rollguard/reach.py](rollguard/reach.py)):
 
 - Lists of dependencies, where every package is named whether used or not:
-  locks, `.txt`, requirements `.in` files, conda environments, `setup.cfg`,
-  SBOMs, and the dependency tables of `pyproject.toml`, `Pipfile` and
-  `package.json`. The scripts, tasks and tool settings next to those tables in
-  `package.json`, and the scripts and tasks in the other two, are searched.
-- Prose (`.md`, `.rst`, license files), tests, CI workflows and tox, pytest,
-  mypy and pre-commit settings: what they run is not the product.
-- Files that may hold secrets: `.env`, `.npmrc`, `.pypirc`, `.netrc` and key
-  files. They are never opened.
+  `.lock`, `.lockb`, `.lock.yaml`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`,
+  `npm-shrinkwrap.json`, `.txt`, requirements files such as `base.in`, conda
+  environments, `setup.cfg`, `poetry.toml`, `uv.toml`, `Cargo.toml`, SBOMs
+  (`bom.json`, `.cdx.json`, `.spdx.json`), and the dependency tables of
+  `pyproject.toml`, `Pipfile` and `package.json`. The scripts, tasks and tool
+  settings next to those tables in `package.json`, and the scripts and tasks
+  in the other two, are searched. `package-lock.json` is read for command
+  names and aliases only.
+- Rollguard's own files: `rollguard.json`, `evidence.json`, `.openvex.json`.
+- Prose, translations and patches: `.md`, `.rst`, `.adoc`, `.po`, `.pot`,
+  `.patch`, `.diff`, and `README`, `CHANGELOG`, `LICENSE` and the like with no
+  extension.
+- Tests, CI and developer tooling, because what they run is not the product:
+  `.github/`, `.circleci/`, `.gitlab/`, `.devcontainer/`, `.vscode/`,
+  `.idea/`, `.gitlab-ci.yml`, `.travis.yml`, `azure-pipelines.yml`,
+  `bitbucket-pipelines.yml`, `tox.ini`, `pytest.ini`, `mypy.ini`,
+  `.pre-commit-config.yaml`, `.readthedocs.yaml`, `mkdocs.yml`, `codecov.yml`,
+  `dependabot.yml`, `renovate.json`, `.coveragerc`, `.gitignore`,
+  `.gitattributes`. Python and JavaScript source in those folders is read.
+- Files that may hold secrets, which are never opened: `.env`, `prod.env`,
+  `.env.local`, `.env-prod`, `.envrc`, `.npmrc`, `.yarnrc.yml`, `.pypirc`,
+  `pip.conf`, `.netrc`, `.git-credentials`, `.pgpass`, `.htpasswd`,
+  `.dockercfg`, `.vault-pass`, `credentials.json`, `secrets.yaml`, `.tfvars`,
+  `.tfstate`, `id_rsa`, `.pem`, `.key`, `.ppk`, `.p12`, `.pfx`, `.jks`,
+  `.keystore`, `.kdbx`, `.ssh/`, `.gnupg/`, and the `config` file of `.aws`,
+  `.kube` and `.docker`.
 - Files over 2 MB that are not source. The verdict gives their number and
   names the first one.
 - `node_modules`, virtual environments, `dist` and `build`.
 
 A file or directory that cannot be read makes every unimported package
-`unknown`, and the verdict names it. `setup.py` and `noxfile.py` are source: a
+`unknown`, and the verdict names it. So does a link that leads out of the
+project: it is not followed. The scan reads the directory it is given and
+nothing above it, so when a compose file or a Procfile in a parent folder
+starts the service, scan from that folder. `setup.py` and `noxfile.py` are source: a
 package named in a string there counts as named. An import of a submodule
 counts for the package (`google.protobuf.json_format` is protobuf).
 
