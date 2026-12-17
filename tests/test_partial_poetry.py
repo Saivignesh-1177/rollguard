@@ -190,6 +190,18 @@ class PoetryLock(Case):
         self.assertEqual(res.groups[0].outcome, "rolled-back")
         self.assertIn("poetry update left proto at 3.20.1 in poetry.lock, below 3.20.3", res.groups[0].reason)
 
+    def test_a_major_poetry_picked_on_its_own_is_rolled_back(self):
+        _, cfg, p = self.plan(self.FILES, poetry=True, test_command=[sys.executable, "-c", "print('ok')"])
+        run, _ = self.fake_poetry(to="4.0.1")      # a loose constraint (`*`, `>=`) lets poetry jump a major
+        res = self.apply(p, cfg, run)
+        self.assertEqual(res.groups[0].outcome, "rolled-back")
+        self.assertIn("a major upgrade the plan did not make", res.groups[0].reason)
+        self.assertEqual((self.root / "poetry.lock").read_text(encoding="utf-8"), POETRY_LOCK)
+
+    def test_a_test_file_named_after_poetry_does_not_count_as_running_poetry(self):
+        self.assertFalse(plan.tests_use_poetry({"test_command": ["pytest", "tests/test_poetry.py"]}))
+        self.assertTrue(plan.tests_use_poetry({"test_command": ["/usr/bin/poetry", "run", "pytest"]}))
+
     def test_a_poetry_failure_is_rolled_back(self):
         _, cfg, p = self.plan(self.FILES, poetry=True, test_command=[sys.executable, "-c", "print('ok')"])
         run, _ = self.fake_poetry(ok=False)

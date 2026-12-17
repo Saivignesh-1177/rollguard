@@ -190,6 +190,12 @@ class Verifier:
                     last.detail = (f"poetry update left {ch.package} at {', '.join(sorted(got)) or 'no version'} in {lock}, "
                                    f"below {ch.target}; a constraint in pyproject.toml or of another package holds it there")
                     return last
+                jump = sorted(v for v in got if versions.bump_kind("PyPI", ch.current, v) == "major")
+                if jump and versions.bump_kind("PyPI", ch.current, ch.target) != "major":
+                    last.ok = False
+                    last.detail = (f"poetry update moved {ch.package} {ch.current} to {', '.join(jump)} in {lock}, a major "
+                                   f"upgrade the plan did not make (target {ch.target}); tighten the constraint in pyproject.toml")
+                    return last
                 moved.append(f"{ch.package} {', '.join(sorted(got))}")
             last.detail += f"; {lock} now has " + ", ".join(moved)
         return last

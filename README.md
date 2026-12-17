@@ -525,7 +525,7 @@ clears them, and why that one was not chosen.
 
 ```text
    protobuf 3.20.1 -> 3.20.3 (patch); clears 3, leaves 1
-      partial fix: 3.20.3 still has GHSA-xxxx; the next version that clears it is 5.29.5
+      partial fix: 3.20.3 still has <advisory id>; the next version that clears it is 5.29.5
       (major from 3.20.1); not chosen because it is a major upgrade, which is planned as
       its own risky group or deferred by policy
 ```

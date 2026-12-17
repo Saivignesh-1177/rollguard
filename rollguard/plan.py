@@ -671,7 +671,7 @@ def tests_use_poetry(cfg: dict) -> bool:
     Rollguard's own install step reads requirements files, pyproject.toml and uv.lock, never
     poetry.lock, so only such a test command exercises a regenerated Poetry lock.
     """
-    return any("poetry" in str(a) for a in (cfg.get("test_command") or []))
+    return any(Path(str(a)).stem == "poetry" or "poetry " in str(a) for a in (cfg.get("test_command") or []))
 
 
 def unverified_note(g: Group) -> str:
