@@ -69,7 +69,7 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
             if gap:
                 st["status_notes"] = f"Applied, unverified: {gap}. The rescan no longer matches the advisory, but " \
                                      f"no test or smoke check exercised the change."
-            if f.package in lane:
+            if lane.get(f.package) == "kept":  # a kept fallback or an unverified lane group passed no tests at the major
                 st["status_notes"] = (st.get("status_notes", "") + " " if gap else "") + (
                     f"Major upgrade made in the opt-in dev-major lane: no application code imports {f.package}, "
                     f"and the project's install and tests passed with the new version. A failure would have "

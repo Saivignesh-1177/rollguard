@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from rollguard import config, plan, report, verify, vex
-from rollguard.apply import run_apply
+from rollguard.apply import GroupResult, run_apply
 from rollguard.cli import main
 from rollguard.net import Fetcher
 from rollguard.prioritize import Finding
@@ -125,6 +125,14 @@ class Applying(unittest.TestCase):
         md = report.markdown(report.evidence(scan, self.plan, res))
         self.assertIn("ROLLED BACK", md)
         self.assertIn("dev-major lane: the import scan found no path", md)
+
+    def test_a_kept_fallback_after_the_lane_rolled_back_does_not_claim_the_lane(self):
+        res = self.apply(fail=True)
+        res.groups.append(GroupResult(group="G2", title="fallback", risk="low", outcome="kept", changes=[dict(
+            package="testtool", current="7.4.3", target="7.4.4", remaining=[], lane="")]))
+        [st] = vex.build("proj", [self.finding], res)["statements"]
+        self.assertEqual(st["status"], "fixed")
+        self.assertNotIn("dev-major lane", st.get("status_notes", ""))
 
 
 if __name__ == "__main__":

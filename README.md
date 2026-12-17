@@ -324,8 +324,9 @@ rollguard.json, plans each of those majors in place of deferring it, as its
 own risky group of kind `dev-major`, after every other group:
 
 - Why it is reasonable to try: no application code imports the package, so
-  the upgrade cannot break an application import. Test runners and build
-  tools are exercised by the test run itself.
+  the upgrade cannot break an application import. A test runner is
+  exercised by the test run itself; a linter or formatter the tests never
+  call is not, so its upgrade passes untested.
 - Why it is still off by default: it is a major upgrade, and "nothing
   imports it" is an import level check, not a call graph. A plugin loaded by
   name or a command line tool called from a script is invisible to it.
