@@ -1,11 +1,11 @@
 {
   "@context": "https://openvex.dev/ns/v0.2.0",
-  "@id": "urn:uuid:b4630fac-5018-90cc-9dac-e5986ca14945",
+  "@id": "urn:uuid:69c3afb2-801c-7f9c-83ce-286802af6b99",
   "author": "Rollguard automated remediation",
   "role": "Document Creator",
-  "timestamp": "2026-12-07T17:45:08Z",
+  "timestamp": "2026-12-17T13:32:03Z",
   "version": 1,
-  "tooling": "rollguard 0.1.0",
+  "tooling": "rollguard 0.2.0",
   "statements": [
     {
       "vulnerability": {
@@ -15,7 +15,7 @@
           "PYSEC-2023-62"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -36,7 +36,7 @@
           "PYSEC-2026-1472"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -57,7 +57,7 @@
           "PYSEC-2026-2043"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -79,7 +79,7 @@
           "PYSEC-2023-74"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -94,13 +94,34 @@
     },
     {
       "vulnerability": {
+        "name": "CVE-2026-102268",
+        "aliases": [
+          "GHSA-ffc3-869f-jxw9",
+          "PYSEC-2026-4145"
+        ]
+      },
+      "timestamp": "2026-12-17T13:32:03Z",
+      "products": [
+        {
+          "@id": "pkg:generic/flask-demo",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pyjwt@2.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "fixed"
+    },
+    {
+      "vulnerability": {
         "name": "CVE-2023-25577",
         "aliases": [
           "GHSA-xg9f-g7g7-2323",
           "PYSEC-2023-58"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -121,13 +142,31 @@
           "PYSEC-2026-1475"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
           "subcomponents": [
             {
               "@id": "pkg:pypi/jinja2@3.1.6"
+            }
+          ]
+        }
+      ],
+      "status": "fixed"
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-pxh4-856f-4h89",
+        "aliases": []
+      },
+      "timestamp": "2026-12-17T13:32:03Z",
+      "products": [
+        {
+          "@id": "pkg:generic/flask-demo",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pyjwt@2.15.0"
             }
           ]
         }
@@ -143,7 +182,7 @@
           "PYSEC-2026-3417"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -159,13 +198,55 @@
     },
     {
       "vulnerability": {
+        "name": "CVE-2022-29217",
+        "aliases": [
+          "GHSA-ffqj-6fqr-9h24",
+          "PYSEC-2022-202"
+        ]
+      },
+      "timestamp": "2026-12-17T13:32:03Z",
+      "products": [
+        {
+          "@id": "pkg:generic/flask-demo",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pyjwt@2.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "fixed"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-32597",
+        "aliases": [
+          "GHSA-752w-5fwx-jx9f",
+          "PYSEC-2026-120"
+        ]
+      },
+      "timestamp": "2026-12-17T13:32:03Z",
+      "products": [
+        {
+          "@id": "pkg:generic/flask-demo",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pyjwt@2.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "fixed"
+    },
+    {
+      "vulnerability": {
         "name": "CVE-2024-35195",
         "aliases": [
           "GHSA-9wx4-h78v-vm56",
           "PYSEC-2026-1873"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -186,7 +267,7 @@
           "PYSEC-2026-1872"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -201,13 +282,75 @@
     },
     {
       "vulnerability": {
+        "name": "CVE-2026-102267",
+        "aliases": [
+          "GHSA-9v7f-9g4p-ffgj",
+          "PYSEC-2026-4144"
+        ]
+      },
+      "timestamp": "2026-12-17T13:32:03Z",
+      "products": [
+        {
+          "@id": "pkg:generic/flask-demo",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pyjwt@2.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "fixed"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-48526",
+        "aliases": [
+          "GHSA-xgmm-8j9v-c9wx",
+          "PYSEC-2026-179"
+        ]
+      },
+      "timestamp": "2026-12-17T13:32:03Z",
+      "products": [
+        {
+          "@id": "pkg:generic/flask-demo",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pyjwt@2.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "fixed"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-45768",
+        "aliases": [
+          "PYSEC-2025-183"
+        ]
+      },
+      "timestamp": "2026-12-17T13:32:03Z",
+      "products": [
+        {
+          "@id": "pkg:generic/flask-demo",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pyjwt@2.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "fixed"
+    },
+    {
+      "vulnerability": {
         "name": "CVE-2023-46136",
         "aliases": [
           "GHSA-hrfv-mqp8-q5rw",
           "PYSEC-2023-221"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -228,7 +371,7 @@
           "PYSEC-2026-2151"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -250,7 +393,7 @@
           "PYSEC-2026-1473"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -271,7 +414,7 @@
           "PYSEC-2026-1474"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -292,7 +435,7 @@
           "PYSEC-2026-1471"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -313,7 +456,7 @@
           "PYSEC-2026-2275"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -334,7 +477,7 @@
           "PYSEC-2026-2045"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -356,7 +499,7 @@
           "PYSEC-2026-2046"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -378,7 +521,7 @@
           "PYSEC-2026-4312"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -400,7 +543,7 @@
           "PYSEC-2026-2044"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -422,7 +565,7 @@
           "PYSEC-2026-2320"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -438,13 +581,118 @@
     },
     {
       "vulnerability": {
+        "name": "CVE-2026-101917",
+        "aliases": [
+          "GHSA-2gx3-rcp4-g85q",
+          "PYSEC-2026-4140"
+        ]
+      },
+      "timestamp": "2026-12-17T13:32:03Z",
+      "products": [
+        {
+          "@id": "pkg:generic/flask-demo",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pyjwt@2.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "fixed"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-102269",
+        "aliases": [
+          "GHSA-hxm8-2xgr-2p9m",
+          "PYSEC-2026-4147"
+        ]
+      },
+      "timestamp": "2026-12-17T13:32:03Z",
+      "products": [
+        {
+          "@id": "pkg:generic/flask-demo",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pyjwt@2.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "fixed"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-102270",
+        "aliases": [
+          "GHSA-jwrc-g2q2-pq5p",
+          "PYSEC-2026-4148"
+        ]
+      },
+      "timestamp": "2026-12-17T13:32:03Z",
+      "products": [
+        {
+          "@id": "pkg:generic/flask-demo",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pyjwt@2.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "fixed"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-48522",
+        "aliases": [
+          "GHSA-993g-76c3-p5m4",
+          "PYSEC-2026-175"
+        ]
+      },
+      "timestamp": "2026-12-17T13:32:03Z",
+      "products": [
+        {
+          "@id": "pkg:generic/flask-demo",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pyjwt@2.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "fixed"
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-48524",
+        "aliases": [
+          "GHSA-fhv5-28vv-h8m8",
+          "PYSEC-2026-177"
+        ]
+      },
+      "timestamp": "2026-12-17T13:32:03Z",
+      "products": [
+        {
+          "@id": "pkg:generic/flask-demo",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pyjwt@2.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "fixed"
+    },
+    {
+      "vulnerability": {
         "name": "CVE-2023-23934",
         "aliases": [
           "GHSA-px8h-6qxv-m22q",
           "PYSEC-2023-57"
         ]
       },
-      "timestamp": "2026-12-07T17:45:08Z",
+      "timestamp": "2026-12-17T13:32:03Z",
       "products": [
         {
           "@id": "pkg:generic/flask-demo",
@@ -456,278 +704,6 @@
         }
       ],
       "status": "fixed"
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-102268",
-        "aliases": [
-          "GHSA-ffc3-869f-jxw9",
-          "PYSEC-2026-4145"
-        ]
-      },
-      "timestamp": "2026-12-07T17:45:08Z",
-      "products": [
-        {
-          "@id": "pkg:generic/flask-demo",
-          "subcomponents": [
-            {
-              "@id": "pkg:pypi/pyjwt@1.7.1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
-    },
-    {
-      "vulnerability": {
-        "name": "GHSA-pxh4-856f-4h89",
-        "aliases": []
-      },
-      "timestamp": "2026-12-07T17:45:08Z",
-      "products": [
-        {
-          "@id": "pkg:generic/flask-demo",
-          "subcomponents": [
-            {
-              "@id": "pkg:pypi/pyjwt@1.7.1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2022-29217",
-        "aliases": [
-          "GHSA-ffqj-6fqr-9h24",
-          "PYSEC-2022-202"
-        ]
-      },
-      "timestamp": "2026-12-07T17:45:08Z",
-      "products": [
-        {
-          "@id": "pkg:generic/flask-demo",
-          "subcomponents": [
-            {
-              "@id": "pkg:pypi/pyjwt@1.7.1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-102267",
-        "aliases": [
-          "GHSA-9v7f-9g4p-ffgj",
-          "PYSEC-2026-4144"
-        ]
-      },
-      "timestamp": "2026-12-07T17:45:08Z",
-      "products": [
-        {
-          "@id": "pkg:generic/flask-demo",
-          "subcomponents": [
-            {
-              "@id": "pkg:pypi/pyjwt@1.7.1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-32597",
-        "aliases": [
-          "GHSA-752w-5fwx-jx9f",
-          "PYSEC-2026-120"
-        ]
-      },
-      "timestamp": "2026-12-07T17:45:08Z",
-      "products": [
-        {
-          "@id": "pkg:generic/flask-demo",
-          "subcomponents": [
-            {
-              "@id": "pkg:pypi/pyjwt@1.7.1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-48526",
-        "aliases": [
-          "GHSA-xgmm-8j9v-c9wx",
-          "PYSEC-2026-179"
-        ]
-      },
-      "timestamp": "2026-12-07T17:45:08Z",
-      "products": [
-        {
-          "@id": "pkg:generic/flask-demo",
-          "subcomponents": [
-            {
-              "@id": "pkg:pypi/pyjwt@1.7.1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2025-45768",
-        "aliases": [
-          "PYSEC-2025-183"
-        ]
-      },
-      "timestamp": "2026-12-07T17:45:08Z",
-      "products": [
-        {
-          "@id": "pkg:generic/flask-demo",
-          "subcomponents": [
-            {
-              "@id": "pkg:pypi/pyjwt@1.7.1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-101917",
-        "aliases": [
-          "GHSA-2gx3-rcp4-g85q",
-          "PYSEC-2026-4140"
-        ]
-      },
-      "timestamp": "2026-12-07T17:45:08Z",
-      "products": [
-        {
-          "@id": "pkg:generic/flask-demo",
-          "subcomponents": [
-            {
-              "@id": "pkg:pypi/pyjwt@1.7.1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-102269",
-        "aliases": [
-          "GHSA-hxm8-2xgr-2p9m",
-          "PYSEC-2026-4147"
-        ]
-      },
-      "timestamp": "2026-12-07T17:45:08Z",
-      "products": [
-        {
-          "@id": "pkg:generic/flask-demo",
-          "subcomponents": [
-            {
-              "@id": "pkg:pypi/pyjwt@1.7.1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-102270",
-        "aliases": [
-          "GHSA-jwrc-g2q2-pq5p",
-          "PYSEC-2026-4148"
-        ]
-      },
-      "timestamp": "2026-12-07T17:45:08Z",
-      "products": [
-        {
-          "@id": "pkg:generic/flask-demo",
-          "subcomponents": [
-            {
-              "@id": "pkg:pypi/pyjwt@1.7.1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-48522",
-        "aliases": [
-          "GHSA-993g-76c3-p5m4",
-          "PYSEC-2026-175"
-        ]
-      },
-      "timestamp": "2026-12-07T17:45:08Z",
-      "products": [
-        {
-          "@id": "pkg:generic/flask-demo",
-          "subcomponents": [
-            {
-              "@id": "pkg:pypi/pyjwt@1.7.1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-48524",
-        "aliases": [
-          "GHSA-fhv5-28vv-h8m8",
-          "PYSEC-2026-177"
-        ]
-      },
-      "timestamp": "2026-12-07T17:45:08Z",
-      "products": [
-        {
-          "@id": "pkg:generic/flask-demo",
-          "subcomponents": [
-            {
-              "@id": "pkg:pypi/pyjwt@1.7.1"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Rollguard static import scan: no import in 2 first-party source files and no imported package depends on it. This is an import-level check, not a call graph; revisit if the code starts importing pyjwt."
     }
   ]
 }
