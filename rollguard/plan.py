@@ -849,18 +849,21 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
             defer(f"a pin that has to move with it could not be edited in place ({why})")
             continue
         if any(ch.bump == "major" for ch in chs):
-            stop = "policy.allow_major is false" if not policy.get("allow_major", True) else \
-                "the import scan found no path to the package; deferred by policy (see VEX not_affected)" \
-                if not it["reachable"] and policy.get("defer_unreachable_major", True) and not policy.get("dev_major") \
-                else ""
+            # the lane rests on the tests judging the upgrade, here as for a single major: only a set apply can test
+            testable = verified_by(Group(id="", title="", risk="risky", kind="deps", changes=chs), cfg, root) == "tests"
+            stop = ""
+            if not policy.get("allow_major", True):
+                stop = "policy.allow_major is false"
+            elif not it["reachable"] and policy.get("defer_unreachable_major", True) and not (policy.get("dev_major") and testable):
+                stop = "the import scan found no path to the package; " + (
+                    "the dev-major lane is on, but nothing in apply tests this set, so it stays deferred (see VEX not_affected)"
+                    if policy.get("dev_major") else "deferred by policy (see VEX not_affected)")
             if stop:
                 defer("it needs a major upgrade (" + ", ".join(f"{c.package} {c.current} -> {c.target}" for c in chs
                                                                if c.bump == "major") + f" because {why}) and {stop}")
                 continue
-            # the lane rests on the tests judging the upgrade, here as for a single major: only a set apply can test
-            if not it["reachable"] and policy.get("dev_major") and verified_by(
-                    Group(id="", title="", risk="risky", kind="deps", changes=chs), cfg, root) == "tests":
-                for ch in chs:      # with the dev-major lane present and on, its majors are labelled as such
+            if not it["reachable"] and policy.get("dev_major") and testable:
+                for ch in chs:      # with the dev-major lane present and on, its majors are labeled as such
                     fs = [f for f in scan.findings if normalize_pypi(f.package) == normalize_pypi(ch.package)]
                     # only a major the import scan saw as not imported; a companion without findings has no scan result
                     if ch.bump == "major" and fs and all(f.reach["status"] == "not-imported" for f in fs):

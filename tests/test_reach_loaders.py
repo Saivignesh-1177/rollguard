@@ -207,10 +207,9 @@ class HostileInput(Base):
         info = self.root / ".venv" / "lib" / "python3.12" / "site-packages" / "broken-1.0.dist-info"
         info.mkdir()                                     # a dist-info with no METADATA at all
         self.files({".venv/lib/python3.12/site-packages/acme_c-1.0.dist-info/METADATA": b"\xff\xfe\x00Name"})
-        for name in ("acme-c", "broken"):
-            self.assertEqual(self.status(comp(name)).status, "unknown")   # no readable names: never shown unused
-        for name in ("acme-a", "acme-b"):                                 # names readable, entry points say nothing
-            self.assertEqual(self.status(comp(name)).status, "not-imported")
+        for name in ("acme-c", "broken", "acme-a"):      # no readable names, or entry points that do not parse (it may be
+            self.assertEqual(self.status(comp(name)).status, "unknown")   # a plugin): never shown unused
+        self.assertEqual(self.status(comp("acme-b")).status, "not-imported")   # names readable, no entry points
 
     def test_a_package_name_made_of_regex_characters_is_matched_as_text(self):
         # proves a name is never run as a pattern: `a.*` must not match every script

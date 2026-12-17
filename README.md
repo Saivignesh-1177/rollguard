@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest discover -s tests` (rerun 2026-12-17, Python 3.13.2) | `Ran 321 tests` ... `OK` | 123 s |
+| `python -m unittest discover -s tests` (rerun 2026-12-17, Python 3.13.2) | `Ran 348 tests` ... `OK` | 372 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -320,7 +320,7 @@ this fits are test runners and build tools: virtualenv, pytest, pip.
 
 How often that verdict comes up depends on what the scan can read. In the
 field trial of 2026-12-17 (20 open source projects, 508 advisories, workflow
-run 50046335944 on the branch of this change) the scan called 1 advisory not
+run 50046335944, commit dd36114) the scan called 1 advisory not
 imported and 347 `unknown`, and no advisory was deferred by this policy. The
 trial scans a fresh checkout with nothing installed, so the import names of
 most packages were not known, and an unknown name never becomes "unused".
@@ -366,38 +366,53 @@ project; any other interpreter holds other versions, whose module names are
 not the project's. Installed names count as the full list only when the
 installed version is the pinned one. When nothing knows a package, or any
 first-party file imports by a computed name (`importlib.import_module(name)`,
-`__import__(name)`, `require(name)`), reachability is `unknown`: the report
+`map(__import__, names)`, Django's `import_string(path)`, `require(name)`),
+reachability is `unknown`: the report
 says import use could not be established, the major does not enter the lane,
 and the VEX file does not mark the advisory `not_affected`.
 
-More ways a package runs with no import of its name, each of which gives
-`unknown` and never `not_affected`:
+A package can also run with no import of its name. Each case below gives
+`unknown`, not `not_affected`:
 
 | how it is loaded | example | what Rollguard reads |
 |---|---|---|
-| a driver behind a URL scheme or a backend path | `ENGINE: django.db.backends.postgresql`, `create_engine(os.environ["DATABASE_URL"])` load psycopg2 | a fixed list of database, cache and broker drivers. The URL often exists only at run time, so a listed driver is never shown unused. |
+| a command or a setting in a file that is not source | `uvicorn` in a Kubernetes manifest, `flask run` in `Dockerfile.prod`, a preset in `.babelrc`, a builder in `angular.json` | every text file in the project except the ones listed below the table. A kind of file Rollguard does not know counts too. |
+| a driver behind a URL scheme or a backend path | `ENGINE: django.db.backends.postgresql`, `create_engine(os.environ["DATABASE_URL"])` load psycopg2; Sequelize loads `pg` | a fixed list of database, cache and broker drivers for PyPI and npm. The URL often exists only at run time, so a listed driver is never shown unused. |
 | a plugin behind an entry point | pytest loads every `pytest11` plugin by name | `entry_points.txt` of installed distributions; any group other than `console_scripts`, `gui_scripts` or one named after the distribution itself |
+| an npm plugin behind a short name | `extends: "airbnb"` loads eslint-config-airbnb; karma loads every `karma-*` it finds | the package's own name: one with `preset`, `plugin`, `config`, `loader`, `transform` or `reporter` as a word in it is never shown unused |
 | a command named unlike its package | `"build": "tsc"` runs typescript; `py.test` runs pytest | `bin` in `package-lock.json` (version 2 and 3), `console_scripts` in installed metadata. A `package.json` with no such lock next to it (a version 1 lock, a sub-project locked elsewhere) has no known commands, so nothing declared there is shown unused. |
-| a command in a file that starts or builds the program | `uvicorn` in a Kubernetes manifest, `uwsgi` in `app.yaml`, `python -m flask` in a Makefile | Dockerfile, Procfile, Makefile, justfile, shell scripts and `.yml`, `.toml`, `.ini`, `.conf`, `.service` files. CI workflows, tox and pre-commit files are left out (what they run is not the product), as are files that list the dependencies themselves. |
-| an npm package named in the source | `app.set('view engine', 'ejs')`, `client: 'pg'`, `use: 'babel-loader'`, `@import '~bootstrap/...'` | every name in JavaScript and TypeScript source, style sheets and HTML, in a string or not |
+| an npm package named in the source | `client: 'acme-db'`, `res.render('index.ejs')`, `@import '~bootstrap/...'` | every name in JavaScript and TypeScript source, style sheets and templates, in a string or not |
 | an npm peer dependency | `react-dom`, which `next` loads and no package depends on | `peerDependencies` in the lock count as edges of the dependency graph |
 | an npm package installed under another name | `"lodash4": "npm:lodash@4"`, required as `lodash4` | the `name` of each lock entry against the folder it is installed in |
 | a package only one of those depends on | what psycopg, a plugin or `tsc` pulls in | the dependency graph |
 
-Python files are read whatever they are called: `.py`, `.pyx`, `.wsgi`,
-notebooks, and files with no extension that start with a Python shebang. An
-import of a submodule counts for the package (`google.protobuf.json_format`
-is protobuf).
+Files the scan does not search for names:
 
-What this still cannot see, and so can still mark `not_affected` wrongly: a
-Python package that an imported library loads for an optional feature and
-that nothing else names. Django's `ImageField` loads Pillow, FastAPI's form
-parsing loads python-multipart, `pandas.read_excel` loads openpyxl. No list
-closes that class. Read a `not_affected` statement for a direct dependency as
-"nothing imports or names it", which is what its impact statement says, and
-check the listed names by hand before you rely on it. Imports inside test
-files (`tests/`, `test_*.py`, `*_test.py`) do not count as use by the
-product.
+- Lists of dependencies, where every package is named whether used or not:
+  locks, `.txt`, requirements `.in` files, conda environments, `setup.cfg`,
+  SBOMs, and the dependency tables of `pyproject.toml`, `Pipfile` and
+  `package.json`. The scripts, tasks and tool settings next to those tables in
+  `package.json`, and the scripts and tasks in the other two, are searched.
+- Prose (`.md`, `.rst`, license files), tests, CI workflows and tox, pytest,
+  mypy and pre-commit settings: what they run is not the product.
+- Files that may hold secrets: `.env`, `.npmrc`, `.pypirc`, `.netrc` and key
+  files. They are never opened.
+- Files over 2 MB that are not source. The verdict gives their number and
+  names the first one.
+- `node_modules`, virtual environments, `dist` and `build`.
+
+A file or directory that cannot be read makes every unimported package
+`unknown`, and the verdict names it. `setup.py` and `noxfile.py` are source: a
+package named in a string there counts as named. An import of a submodule
+counts for the package (`google.protobuf.json_format` is protobuf).
+
+The limit to know: a library can load a Python package for an optional
+feature while nothing in the project names it. Django's `ImageField` loads
+Pillow, FastAPI's form parsing loads python-multipart, `pandas.read_excel`
+loads openpyxl. Read a `not_affected` statement for a direct dependency as
+"nothing imports or names it", which is what its impact statement says. A
+name set only in one of the files left out above is the other case to check
+by hand.
 
 A `not-imported` verdict lists the names that were searched for, so the
 claim behind a `not_affected` statement can be checked by hand.

@@ -42,7 +42,7 @@ class NpmLoadedByName(Base):
 
     def test_the_same_project_without_the_name_does_show_it_unused(self):
         # the control: the cases above are not passing because everything is unknown
-        self.assertTrue(self.unused("ejs", {"package-lock.json": lock({}), "server.js": "const app = require('express')();\n"}))
+        self.assertTrue(self.unused("left-pad", {"package-lock.json": lock({}), "server.js": "const app = require('express')();\n"}))
 
     def test_a_peer_dependency_of_an_imported_package_is_reached_through_it(self):
         # proves: react-dom is nobody's dependency; next names it as a peer and loads it
@@ -105,8 +105,8 @@ class PythonImports(Base):
                 self.files({path: text})
                 self.assertEqual(self.status(comp("requests")).status, "imported")
                 (self.root / path).unlink()
-        self.files({"bin/notes": "import requests\n"})          # no shebang: not a script, and not a run file
-        self.assertEqual(self.status(comp("requests")).status, "not-imported")
+        self.files({"bin/notes": "import requests\n"})          # no shebang: not known to be a script, so it proves nothing
+        self.assertEqual(self.status(comp("requests")).status, "unknown")
 
 
 class RunFiles(Base):
@@ -194,25 +194,27 @@ class HostileFiles(Base):
         (info / "RECORD").write_text("a" * 140_000 + ",,\n")
         self.assertEqual(self.status(comp("acme")).status, "unknown")
 
-    def test_a_large_data_file_is_not_read(self):
-        # proves: the name is checked before the read (a 150 MB .json cost its whole size in memory)
-        self.files({"data/dump.json": "{}", "app.py": "import os\n"})
+    def test_a_large_data_file_is_not_read_and_the_verdict_says_so(self):
+        # proves: the size is checked before the read (a 150 MB .json cost its whole size in memory), and the claim
+        # "unused" names what it did not look at
+        self.files({"data/dump.json": " " * (reach.MAX_TEXT + 1), "conf.json": "{}"})
         opened = []
-        real = type(self.root).read_text
+        real = type(self.root).read_bytes
 
-        def spy(p, *a, **k):
+        def spy(p):
             opened.append(p.name)
-            return real(p, *a, **k)
-        with mock.patch.object(type(self.root), "read_text", spy):
-            reach.scan_imports(self.root)
-        self.assertNotIn("dump.json", opened)
+            return real(p)
+        with mock.patch.object(type(self.root), "read_bytes", spy):
+            r = self.status(comp("requests"))
+        self.assertEqual((r.status, "dump.json" in opened, "conf.json" in opened), ("not-imported", False, True))
+        self.assertIn("taken as data and not read for being over 2 MB: data/dump.json", r.detail)
 
 
 class VexNotes(unittest.TestCase):
     def build(self, outcome, steps, reason="why"):
         c = comp("pytest", version="7.0.0")
         r = reach.Reach("not-imported", "no import")
-        ch = {"package": "pytest", "current": "7.0.0", "target": "8.0.0", "remaining": [], "lane": "dev-major"}
+        ch = {"ecosystem": "PyPI", "package": "pytest", "current": "7.0.0", "target": "8.0.0", "remaining": [], "lane": "dev-major"}
         res = SimpleNamespace(groups=[SimpleNamespace(outcome=outcome, reason=reason, changes=[ch],
                                                       verification={"steps": [{"name": s, "ok": True} for s in steps]})])
         return vex.build("proj", [finding(c, r)], res)["statements"][0]
@@ -222,6 +224,7 @@ class VexNotes(unittest.TestCase):
         note = self.build("unverified", ["install", "tests"])["status_notes"]
         self.assertIn("ran and passed with the new version: install, tests", note)
         self.assertNotIn("No test step ran", note)
+        self.assertNotIn("no test or smoke check", note)     # the first sentence must not deny what the second says
 
     def test_without_a_test_step_the_note_claims_none(self):
         self.assertIn("No test step ran", self.build("unverified", ["install"])["status_notes"])

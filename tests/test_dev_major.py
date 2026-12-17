@@ -131,7 +131,7 @@ class Applying(unittest.TestCase):
     def test_a_kept_fallback_after_the_lane_rolled_back_does_not_claim_the_lane(self):
         res = self.apply(fail=True)
         res.groups.append(GroupResult(group="G2", title="fallback", risk="low", outcome="kept", changes=[dict(
-            package="testtool", current="7.4.3", target="7.4.4", remaining=[], lane="")]))
+            ecosystem="PyPI", package="testtool", current="7.4.3", target="7.4.4", remaining=[], lane="")]))
         [st] = vex.build("proj", [self.finding], res)["statements"]
         self.assertEqual(st["status"], "fixed")
         self.assertNotIn("dev-major lane", st.get("status_notes", ""))
