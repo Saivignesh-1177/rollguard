@@ -505,7 +505,11 @@ with its own old pytest next to `requirements-dev.txt`), so a pin in one
 neither blocks a fix in the other nor moves with it; each file gets its own
 set when it has its own fix to make. Manifests that pin nothing differently
 count as installed together: there the same pin of the package being fixed
-moves in every file, in the same group.
+moves in every file, in the same group. A base file can be installed with
+two files that are never installed with each other (`requirements.txt` with
+the dev file, and with the docs file). When the pins that would have to move
+sit in both, no single install can verify them as one group, so the set is
+not built: the fix is planned alone and its reason names the two files.
 
 When there is no solution the fix is deferred with the exact constraint, and
 with the file and line of the pin that blocks: `co-upgrade not possible: B 1.0

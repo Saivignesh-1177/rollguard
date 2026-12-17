@@ -56,6 +56,59 @@ class SeparateEnvironments(Case):
         self.assertIn("the blocking pin is venvtool==20.36.0 in requirements-old.txt:2", d["reason"])
 
 
+class SharedBaseFile(Case):
+    """Regression: a base file installed with two files that are never installed with each other."""
+
+    WORLD = World(versions={"lead": ["1.0", "1.1"], "plug": ["0.6.0", "1.2.0", "1.5.0"], "runner": ["3.3.1", "7.4.3"]},
+                  requires={("lead", "1.1"): {"plug": ">=1.5"}, ("runner", "7.4.3"): {"plug": "<2.0,>=0.12"}},
+                  advisories=[("lead", "1.1")])
+    FILES = {"requirements.txt": "lead==1.0\n", "requirements-dev.txt": DEV, "requirements-docs.txt": DOCS}
+
+    def test_a_set_does_not_edit_two_manifests_that_are_not_installed_together(self):
+        # proves no group is built that pip could never install: dev and docs pin runner and plug differently
+        p = self.plan(self.WORLD, self.FILES)
+        for g in p.groups:
+            files = {c.source for c in g.changes}
+            self.assertFalse({"requirements-dev.txt", "requirements-docs.txt"} <= files, g.title)
+
+    def test_the_fix_is_still_planned_and_says_why_it_goes_alone(self):
+        # proves the fix is not lost and the reader is told which two files kept the companions from moving
+        p = self.plan(self.WORLD, self.FILES)
+        [lead] = [c for g in p.groups for c in g.changes if c.package == "lead"]
+        self.assertEqual((lead.source, lead.target), ("requirements.txt", "1.1"))
+        self.assertIn("planned alone", lead.reason)
+        self.assertIn("requirements-dev.txt and requirements-docs.txt", lead.reason)
+        self.assertNotIn("plug", [c.package for g in p.groups for c in g.changes])
+
+    def test_with_one_of_the_two_files_gone_the_set_is_built_as_before(self):
+        # proves the new stop is narrow: the same fix with only the dev file still moves plug with it
+        p = self.plan(self.WORLD, {k: v for k, v in self.FILES.items() if k != "requirements-docs.txt"})
+        [g] = [g for g in p.groups if g.coupled]
+        self.assertEqual(sorted(sites(g)), [("lead", "requirements.txt", "1.0", "1.1"),
+                                            ("plug", "requirements-dev.txt", "1.2.0", "1.5.0")])
+
+
+class CoveredByAnEarlierSet(Case):
+    def test_a_blocked_fix_is_covered_when_an_earlier_set_moves_its_pin_past_the_fix(self):
+        # regression for 3a38c2a: locker was deferred as "already moves in another coupled group" although
+        # that group takes it past its own fix
+        world = World(
+            versions={"host": ["1.0", "1.1"], "tool": ["1.0", "1.1"], "locker": ["3.20.3", "3.25.0", "3.26.0"],
+                      "venvtool": ["20.36.0", "20.37.0"]},
+            requires={("host", "1.0"): {"tool": "<1.1"}, ("host", "1.1"): {"tool": "<2"},
+                      ("tool", "1.1"): {"locker": ">=3.26"},
+                      ("venvtool", "20.36.0"): {"locker": "<3.21"}, ("venvtool", "20.37.0"): {"locker": "<4"}},
+            advisories=[("tool", "1.1"), ("locker", "3.25.0")])
+        # tool is imported, so its blocked fix scores higher and is solved first; its set takes locker to 3.26.0
+        p = self.plan(world, {"requirements.txt": "host==1.0\nlocker==3.20.3\ntool==1.0\nvenvtool==20.36.0\n",
+                              "app.py": "import tool\n"})
+        self.assertEqual(p.deferred, [])
+        [g] = p.groups
+        self.assertTrue(g.coupled)
+        locker = next(c for c in g.changes if c.package == "locker")
+        self.assertEqual((locker.current, locker.target, locker.clears), ("3.20.3", "3.26.0", ["GHSA-test-0001"]))
+
+
 class InstalledTogether(Case):
     FILES = {"requirements.txt": "runner==7.4.3\n", "requirements-dev.txt": DEV}
 

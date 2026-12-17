@@ -878,6 +878,17 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
               [companion(c, m.target, m.why) for n, m in sorted(others.items())
                for c in sorted(mine[n], key=lambda c: (c.source, c.line)) if c.version in m.current]
         why = "; ".join(dict.fromkeys(m.why for m in others.values() if m.why))
+        # `together` is not transitive: a base file can be installed with a dev file and with a docs file that are
+        # never installed with each other. One group editing both can pass no single install, so it is not built.
+        files = sorted({ch.source for ch in chs})
+        apart = next(((a, b) for i, a in enumerate(files) for b in files[i + 1:] if not together(a, b)), None)
+        if apart:
+            split = (f"the pins that have to move sit in {apart[0]} and {apart[1]}, which pin a package differently "
+                     f"and so are never installed together; no single install can verify them as one group ({why})")
+            defer(split)
+            if it["kind"] == "planned":
+                lead.reason += f"; planned alone: {split}"
+            continue
         if any(edit_miss(root, ch) for ch in chs[1:]):
             defer(f"a pin that has to move with it could not be edited in place ({why})")
             continue
