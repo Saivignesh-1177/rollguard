@@ -943,8 +943,9 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
             if old is not None:
                 fallback.append(take_out(old))
         fallback = [fb for fb in fallback if fb is not None]
-        for ch in chs:
-            claimed[(normalize_pypi(ch.package), ch.source)] = ch.target
+        for ch in chs:      # a folded change also moves the pin in its extra edit sites
+            for src in [ch.source, *(s["source"] for s in ch.also)]:
+                claimed[(normalize_pypi(ch.package), src)] = ch.target
         out.append({"changes": chs, "fallback": fallback, "why": why, "top": it["top"]})
     return out
 
