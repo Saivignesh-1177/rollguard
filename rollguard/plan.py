@@ -868,11 +868,11 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
             m, own = others.get(normalize_pypi(c.name)), planned_for(c)
             settled = own is not None and not any(own is r[0] for r in risky)
             return m.target if m and c.version in m.current else own.target if settled else c.version
-        view = {n: pin_versions[n] if n == me else {after(c) for c in cs} for n, cs in pins.items()}
+        view = {n: pin_versions[n] if n == me else {after(c) for c in cs} for n, cs in mine.items()}
         again, blocker = (moves, "") if view == pin_versions else coupgrade.solve(fetcher, view, name, target, max_set, extra)
         wider = dict(others)
         for n, m in (again or {}).items():
-            real = {c.version for c in pins.get(n, ()) if after(c) in m.current}
+            real = {c.version for c in mine.get(n, ()) if after(c) in m.current}
             if n == me or not real:
                 continue
             first = others.get(n)

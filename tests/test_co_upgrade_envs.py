@@ -133,3 +133,36 @@ class InstalledTogether(Case):
         self.assertFalse(together("x.txt", "y.txt"))
         self.assertTrue(together("x.txt", "w.txt"))        # nothing in common: no proof they are separate
         self.assertTrue(together("x.txt", "unknown.lock"))
+
+
+class SecondCheckStaysInItsEnvironment(Case):
+    """Regression: the check against planned targets read the pins of every manifest, not only this environment's."""
+
+    WORLD = World(
+        versions={**TWO.versions, "holder": ["1.0"]},
+        requires={**TWO.requires, ("holder", "1.0"): {"runner": "<9"}}, advisories=[("runner", "9.0.3")])
+
+    def test_a_dependent_pinned_only_in_another_environment_raises_no_conflict(self):
+        # proves holder, which is never installed next to the dev file, neither blocks its fix nor is reported against it
+        p = self.plan(self.WORLD, {"requirements-dev.txt": DEV, "requirements-docs.txt": "holder==1.0\n" + DOCS})
+        [dev] = [g for g in p.groups if any(c.source == "requirements-dev.txt" for c in g.changes)]
+        self.assertEqual(sites(dev), [("runner", "requirements-dev.txt", "7.4.3", "9.0.3"),
+                                      ("plug", "requirements-dev.txt", "1.2.0", "1.5.0")])
+        self.assertNotIn("holder", " ".join(c.reason for c in dev.changes))
+        self.assertNotIn("expect a conflict", " ".join(c.reason for c in dev.changes))
+
+
+class BlockedFixAcrossTwoEnvironments(Case):
+    def test_a_blocked_fix_whose_companions_sit_in_two_environments_is_deferred_and_names_both(self):
+        # proves the fix is not dropped in silence: host (dev) and plug (docs) would both have to move with lead
+        world = World(
+            versions={"lead": ["1.0", "1.1"], "host": ["1.0", "1.1"], "plug": ["0.6.0", "1.5.0"], "runner": ["3.3.1", "7.4.3"]},
+            requires={("host", "1.0"): {"lead": "<1.1"}, ("host", "1.1"): {"lead": "<2"}, ("lead", "1.1"): {"plug": ">=1.5"}},
+            advisories=[("lead", "1.1")])
+        p = self.plan(world, {"requirements.txt": "lead==1.0\n", "requirements-dev.txt": "host==1.0\nrunner==7.4.3\n",
+                              "requirements-docs.txt": "plug==0.6.0\nrunner==3.3.1\n"})
+        self.assertEqual(p.groups, [])
+        [d] = p.deferred
+        self.assertEqual((d["package"], d["source"]), ("lead", "requirements.txt"))
+        self.assertIn("requirements-dev.txt and requirements-docs.txt", d["reason"])
+        self.assertIn("no single install can verify them", d["reason"])
