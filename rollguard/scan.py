@@ -81,6 +81,9 @@ def run_scan(root: Path, cfg: dict, fetcher: Fetcher, osv_db: str | None = None,
 
     # reachability inputs
     idx = reach.scan_imports(root)
+    for c in comps:
+        if c.ecosystem == "PyPI" and c.version:
+            idx.pins.setdefault(sbom.normalize_pypi(c.name), set()).add(c.version)
     py_registry = [c for c in comps if c.ecosystem == "PyPI" and c.matches_registry_advisories]
     py_parents, py_complete = registry.pypi_parent_graph(fetcher, py_registry) if py_registry else ({}, True)
     has_lock = any(c.ecosystem == "npm" and c.source.endswith("package-lock.json") for c in comps)
