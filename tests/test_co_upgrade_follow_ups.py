@@ -31,7 +31,38 @@ class APinAlreadyMoving(Case):
         self.assertEqual(moves(p), [[("fixme", "1.0", "1.1"), ("dep", "1.0", "1.6")]])
         self.assertIn("dep 1.5 requires fixme<1.1", g.title)
         self.assertEqual([(c.package, c.target) for c in g.fallback.changes], [("dep", "1.5")])
+        self.assertNotIn("conflict", g.fallback.changes[0].reason)   # alone, dep 1.5 conflicts with nothing
         self.assertEqual(p.deferred, [])
+
+    def test_a_low_fix_is_not_tied_to_another_pins_major(self):
+        # proves: dep's major (2.0) forbids fixme 1.1, but the major can be rolled back to 1.2; the low fix
+        # stays in its own group so a failed major cannot take it down, and the major keeps its planned target
+        w = World(versions={"fixme": ["1.0", "1.1"], "dep": ["1.0", "1.2", "2.0", "2.1"]},
+                  requires={("dep", "2.0"): {"fixme": "<1.1"}},
+                  advisories=[("fixme", "1.1"), ("dep", "1.2"), ("dep", "2.0")])
+        p = self.plan(w, FILES)
+        self.assertEqual(moves(p), [[("fixme", "1.0", "1.1")], [("dep", "1.0", "2.0")]])
+        self.assertEqual([g.risk for g in p.groups], ["low", "risky"])
+        self.assertEqual([(c.package, c.target) for c in p.groups[1].fallback.changes], [("dep", "1.2")])
+
+    def test_a_blocked_fix_is_not_given_up_for_another_pins_major(self):
+        # proves: a fix held by holder is still planned as a set when only dep's major, which has a fallback,
+        # would forbid it
+        w = World(versions={"fixme": ["1.0", "1.1"], "holder": ["1.0", "1.1"], "dep": ["1.0", "1.2", "2.0"]},
+                  requires={("holder", "1.0"): {"fixme": "<1.1"}, ("dep", "2.0"): {"fixme": "<1.1"}},
+                  advisories=[("fixme", "1.1"), ("dep", "1.2"), ("dep", "2.0")])
+        p = self.plan(w, {**FILES, "requirements.txt": "fixme==1.0\nholder==1.0\ndep==1.0\n"})
+        self.assertIn([("fixme", "1.0", "1.1"), ("holder", "1.0", "1.1")], [sorted(g) for g in moves(p)])
+        self.assertEqual([d for d in p.deferred if d["package"] == "fixme"], [])
+
+    def test_the_second_check_cannot_grow_a_set_past_the_limit(self):
+        # proves: co_upgrade_max bounds the whole set, also when the second check adds a pin
+        w = World(versions={"fixme": ["1.0", "1.1"], "holder": ["1.0", "1.1"], "dep": ["1.0", "1.5", "1.6"]},
+                  requires={("holder", "1.0"): {"fixme": "<1.1"}, ("dep", "1.5"): {"fixme": "<1.1"}},
+                  advisories=[("fixme", "1.1"), ("dep", "1.5")])
+        p = self.plan(w, {**FILES, "requirements.txt": "fixme==1.0\nholder==1.0\ndep==1.0\n"}, co_upgrade_max=2)
+        self.assertTrue(all(len(g.changes) <= 2 for g in p.groups if g.coupled), moves(p))
+        self.assertIn("more than 2 pins", " ".join(d["reason"] for d in p.deferred))
 
     def test_without_a_release_that_accepts_the_fix_the_plan_says_the_install_will_conflict(self):
         # proves: when nothing newer accepts the fix, both changes stay planned and the reason names the clash

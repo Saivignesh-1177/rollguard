@@ -743,6 +743,7 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
         leads.pop(id(ch), None)
         fb = next((f for c, f, _ in risky if c is ch), None)
         risky[:] = [r for r in risky if r[0] is not ch]
+        ch.reason = ch.reason.split("; expect a conflict at install")[0]   # written while it shared an install
         return ch if keep_low and was_low else fb
 
     def companion(comp, target: str, why: str) -> Change:
@@ -794,9 +795,12 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
         # The solver read what each pin requires at its current version. A pin with its own planned change is
         # about to be somewhere else, so the fix is checked once more against the versions the plan moves to.
         # shortcut: one more pass, not repeated until nothing changes; loop it if a trial shows a chain of these
+        # Only a low planned change counts as where a pin is going: a major may be rolled back to its fallback,
+        # and a fix must not be tied to it or given up for it.
         def after(c) -> str:
             m, own = others.get(normalize_pypi(c.name)), planned_for(c)
-            return m.target if m and c.version in m.current else own.target if own else c.version
+            settled = own is not None and not any(own is r[0] for r in risky)
+            return m.target if m and c.version in m.current else own.target if settled else c.version
         view = {n: pin_versions[n] if n == me else {after(c) for c in cs} for n, cs in pins.items()}
         again, blocker = (moves, "") if view == pin_versions else coupgrade.solve(fetcher, view, name, target, max_set, extra)
         if again is None:
@@ -815,6 +819,9 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
                 others[n] = coupgrade.Move(n, m.target, real, m.why)
         if not others:
             defer("no other pin has to move, yet no version fits the constraints")
+            continue
+        if len(others) + 1 > max_set:   # each solve counted only its own moves
+            defer(f"more than {max_set} pins would have to move together ({', '.join(sorted([me, *others]))})")
             continue
         if it["kind"] == "planned" and any(lead is r[0] for r in risky) and all(
                 (own := planned_for(c)) is not None and any(own is r[0] for r in risky)
