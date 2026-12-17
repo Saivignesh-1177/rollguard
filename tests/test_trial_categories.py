@@ -191,7 +191,7 @@ class OptIns(unittest.TestCase):
         self.assertEqual(cfg["retry"], {"max_attempts": 12})
         row = report.matrix([c])[0]
         self.assertEqual((row["include"], row["dev_major"], row["tools"], row["retries"]),
-                         ("examples/react-spa/frontend web", "true", "uv", "12"))
+                         ("examples/react-spa/frontend web", "true", "uv==0.13.17", "12"))
 
     def test_values_that_could_reach_a_shell_or_leave_the_checkout_are_rejected(self):
         for bad in ("    include: ../other", "    include: /etc", "    include: a;id", "    dev_major: yes",
@@ -210,7 +210,8 @@ class OptIns(unittest.TestCase):
         wf = (ROOT / ".github" / "workflows" / "trials.yml").read_text(encoding="utf-8")
         self.assertIn("if: ${{ matrix.candidate.tools != '' }}", wf)
         self.assertIn("run: python -m pip install -q $TOOLS", wf)
-        self.assertEqual(report.TOOLS, {"uv", "poetry"})
+        self.assertEqual(set(report.TOOLS), {"uv", "poetry"})
+        self.assertTrue(all(v.count(".") == 2 for v in report.TOOLS.values()))   # pinned, not "latest"
 
 
 if __name__ == "__main__":
