@@ -240,6 +240,8 @@ def pep440_satisfies(version: str, spec: str) -> bool:
         c = compare("PyPI", version, want)
         if op == "~=":
             rel = pep440_release(want)
+            if len(rel) < 2:          # `~=1` is not a valid clause; like any other that does not parse, it decides nothing
+                continue
             upper = list(rel[:-1])
             upper[-1] += 1
             if c < 0 or compare("PyPI", version, ".".join(map(str, upper))) >= 0:

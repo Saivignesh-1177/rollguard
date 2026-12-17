@@ -137,9 +137,14 @@ def _constraints(v, where: str) -> None:
         if spec is None:
             continue
         _text(spec, at)
+        _need(len(spec) <= 200, at, "at most 200 characters", spec)
         try:                          # the package can be from either ecosystem
-            versions.pep440_satisfies("1.0.0", spec)
-            versions.npm_satisfies("1.0.0", spec)
+            for part in spec.split(","):     # one at a time: a whole set stops at the part that settles it
+                versions.pep440_satisfies("1.0.0", part)
+                if part.strip().startswith("~=") and len(versions.pep440_release(part.strip()[2:])) < 2:
+                    raise ValueError("~= needs two numbers")
+            for part in spec.split("||"):
+                versions.npm_satisfies("1.0.0", part)
         except (ValueError, IndexError, RecursionError):
             raise ConfigError(f"{at} must be a version specifier, such as \"<3\", not {_show(spec)}") from None
 
