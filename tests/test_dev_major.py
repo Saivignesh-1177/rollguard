@@ -111,7 +111,9 @@ class Applying(unittest.TestCase):
         [st] = vex.build("proj", [self.finding], res)["statements"]
         self.assertEqual(st["status"], "fixed")
         self.assertIn("opt-in dev-major lane", st["status_notes"])
-        self.assertIn("install and tests passed with the new version", st["status_notes"])
+        # install is off in this project: the note names the step that ran and claims no other
+        self.assertIn("these verification steps ran and passed with the new version: tests.", st["status_notes"])
+        self.assertNotIn("install", st["status_notes"])
 
     def test_rolled_back_when_the_tests_fail_and_vex_says_it_was_tried(self):
         res = self.apply(fail=True)

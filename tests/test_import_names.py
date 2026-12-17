@@ -7,6 +7,7 @@ VEX statement. Names come from installed metadata or the explicit table; anythin
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from rollguard import reach, vex
 from rollguard.prioritize import Finding, reach_dict
@@ -191,15 +192,38 @@ class LoadedWithoutAnImport(Base):
 
 
 class WrongEnvironment(Base):
-    def test_the_interpreter_and_the_project_names_are_joined_not_overridden(self):
+    """Proves installed names are believed only when they describe the project's own environment."""
+
+    def other_interpreter(self, names):
+        orig = reach._interpreter_metadata
+        reach._interpreter_metadata = lambda: (names, ({k: {"1.0"} for k in names}, {}, {}))
+        self.addCleanup(setattr, reach, "_interpreter_metadata", orig)
+
+    def test_an_interpreter_outside_the_project_is_not_asked(self):
+        # the interpreter running Rollguard holds an older acme-plugin whose module had another name; believing it
+        # would show the project's `acmeplug_v2` import as no import at all
+        self.other_interpreter({"acme-plugin": ["acmeplug_v1"]})
+        r = reach.assess(comp("acme-plugin"), self.scan("import acmeplug_v2\n", metadata=True), {})
+        self.assertEqual(r.status, "unknown")
+        self.assertNotEqual(vex_status(comp("acme-plugin"), r), "not_affected")
+
+    def test_an_interpreter_inside_the_project_is_joined_with_the_project_venv(self):
         Metadata.dist(self, "acme-plugin", top="acmeplug_v2")
-        orig = reach._interpreter_import_names
-        reach._interpreter_import_names = lambda: {"acme-plugin": ["acmeplug_v1"]}
-        self.addCleanup(setattr, reach, "_interpreter_import_names", orig)
-        for mod in ("acmeplug_v1", "acmeplug_v2"):
-            with self.subTest(mod=mod):
-                r = reach.assess(comp("acme-plugin"), self.scan(f"import {mod}\n", metadata=True), {})
-                self.assertEqual(r.status, "imported")
+        self.other_interpreter({"acme-plugin": ["acmeplug_v1"]})
+        with mock.patch.object(reach.sys, "prefix", str(self.root / "tools-env")):
+            for mod in ("acmeplug_v1", "acmeplug_v2"):
+                with self.subTest(mod=mod):
+                    r = reach.assess(comp("acme-plugin"), self.scan(f"import {mod}\n", metadata=True), {})
+                    self.assertEqual(r.status, "imported")
+
+    def test_a_stale_venv_holding_another_version_does_not_prove_the_pin_unused(self):
+        Metadata.dist(self, "acme-plugin", top="acmeplug_old")           # the venv has 1.0
+        idx = self.scan("import os\n", metadata=True)
+        pinned = Component(name="acme-plugin", version="2.0", ecosystem="PyPI", source="requirements.txt")
+        self.assertEqual(reach.assess(pinned, idx, {}).status, "unknown")
+        self.assertEqual(reach.assess(comp("acme-plugin"), idx, {}).status, "not-imported")   # 1.0: same version
+        idx = self.scan("import acmeplug_old\n", metadata=True)          # its names are still searched for
+        self.assertEqual(reach.assess(pinned, idx, {}).status, "imported")
 
     def test_installed_metadata_does_not_hide_the_table(self):
         idx = self.scan("import _pytest\n")

@@ -9,8 +9,9 @@
 - affected + action_statement for everything else (deferred, rolled back).
 - A package upgraded in the opt-in dev-major lane (a major upgrade of a package
   nothing imports) is `fixed` with a status_notes line that names the lane and
-  what verified it; one that was tried there and rolled back stays
-  not_affected and its impact statement says the upgrade was tried.
+  the verification steps that ran and passed (never a step that was off); one
+  that was tried there and rolled back stays not_affected and its impact
+  statement says the upgrade was tried.
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
     rolled: dict[str, str] = {}
     unverified: dict[str, str] = {}
     lane: dict[str, str] = {}      # package -> outcome of its dev-major group
+    lane_ran: dict[str, list[str]] = {}   # package -> verification steps that ran and passed for a kept one
     if apply_result is not None:
         for gr in apply_result.groups:
             if gr.outcome == "split":
@@ -38,6 +40,7 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
             for ch in gr.changes:
                 if ch.get("lane") == "dev-major" and lane.get(ch["package"]) != "kept":
                     lane[ch["package"]] = gr.outcome if gr.outcome != "rolled-back" else f"rolled-back: {gr.reason}"
+                    lane_ran[ch["package"]] = [s["name"] for s in (gr.verification or {}).get("steps", []) if s.get("ok")]
                 if gr.outcome in ("kept", "unverified"):
                     fixed[(ch["package"], ch["current"])] = (ch["target"], set(ch["remaining"]))
                     if gr.outcome == "unverified":
@@ -71,11 +74,16 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
             if gap:
                 st["status_notes"] = f"Applied, unverified: {gap}. The rescan no longer matches the advisory, but " \
                                      f"no test or smoke check exercised the change."
-            if lane.get(f.package) == "kept":  # a kept fallback or an unverified lane group passed no tests at the major
+            ran = lane_ran.get(f.package, [])
+            if lane.get(f.package) == "kept" and "tests" in ran:  # a kept fallback passed no tests at the major
                 st["status_notes"] = (st.get("status_notes", "") + " " if gap else "") + (
                     f"Major upgrade made in the opt-in dev-major lane: no application code imports {f.package}, "
-                    f"and the project's install and tests passed with the new version. A failure would have "
-                    f"rolled it back.")
+                    f"and these verification steps ran and passed with the new version: {', '.join(ran)}. "
+                    f"A failure would have rolled it back.")
+            elif lane.get(f.package) in ("kept", "unverified"):
+                st["status_notes"] = (st.get("status_notes", "") + " " if gap else "") + (
+                    f"Major upgrade made in the opt-in dev-major lane: no application code imports {f.package}. "
+                    f"No test step ran with the new version.")
         elif f.reach["status"] == "not-imported":
             st["products"] = [{"@id": product, "subcomponents": [{"@id": sub}]}]
             st["status"] = "not_affected"

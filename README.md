@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 257 tests` ... `OK` | 8 s |
+| `python -m unittest discover -s tests` (rerun 2026-12-17, Python 3.13.2) | `Ran 299 tests` ... `OK` | 98 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -333,24 +333,53 @@ own risky group of kind `dev-major`, after every other group:
 - What protects you: the group is verified like any other. Install, tests,
   smoke check and behaviour probe run with the new version; a failure rolls
   it back and the same-major fallback, when there is one, is tried.
+- What the lane will not take: a major that apply cannot test (a
+  `package.json` in a sub-project with no test command). It stays deferred,
+  and the reason says so. If no test step runs at apply time, the group is
+  reported as applied, unverified.
 
 The plan and the report print that reasoning with the group. In the OpenVEX
 file a kept dev-major upgrade is `fixed` with a `status_notes` line naming
-the lane and what verified it; one that was rolled back stays `not_affected`
-and its impact statement says the upgrade was tried and why it was undone.
-An imported package never enters the lane: its majors are planned as risky
-groups as before.
+the lane and the verification steps that ran and passed (with
+`"install": false` it names the tests and not the install); one that was
+rolled back stays `not_affected` and its impact statement says the upgrade
+was tried and why it was undone. An imported package never enters the lane:
+its majors are planned as risky groups as before. The lane does not depend
+on `defer_unreachable_major`: with that set to false and `dev_major` on,
+these majors are still labeled, planned last and reported as lane groups.
 
 "Nothing imports it" is only claimed when the import names are known, never
 guessed from the distribution name (djangorestframework is imported as
 `rest_framework`, PyYAML as `yaml`, Pillow as `PIL`). The names come from the
 installed metadata (`top_level.txt`, else the paths in `RECORD`) in the
-project's `.venv` or `venv` and in the interpreter running Rollguard, then
-from a short table of well-known names. When neither knows a package, or any
+project's `.venv` or `venv`, then from a short table of well-known names.
+The interpreter running Rollguard is asked only when it lives inside the
+project; any other interpreter holds other versions, whose module names are
+not the project's. Installed names count as the full list only when the
+installed version is the pinned one. When nothing knows a package, or any
 first-party file imports by a computed name (`importlib.import_module(name)`,
 `__import__(name)`, `require(name)`), reachability is `unknown`: the report
 says import use could not be established, the major does not enter the lane,
 and the VEX file does not mark the advisory `not_affected`.
+
+Four more ways a package runs with no import of its name, each of which
+gives `unknown` and never `not_affected`:
+
+| how it is loaded | example | what Rollguard reads |
+|---|---|---|
+| a driver behind a URL scheme or a backend path | `ENGINE: django.db.backends.postgresql`, `create_engine(os.environ["DATABASE_URL"])` load psycopg2 | a fixed list of database, cache and broker drivers. The URL often exists only at run time, so a listed driver is never shown unused. |
+| a plugin behind an entry point | pytest loads every `pytest11` plugin by name | `entry_points.txt` of installed distributions; any group other than `console_scripts`, `gui_scripts` or one named after the distribution itself |
+| a command named unlike its package | `"build": "tsc"` runs typescript; `py.test` runs pytest | `bin` in `package-lock.json` (version 2 and 3), `console_scripts` in installed metadata. A version 1 lock records no commands, so with one nothing in npm is shown unused. |
+| a package only one of those depends on | what psycopg, a plugin or `tsc` pulls in | the dependency graph |
+
+A `not-imported` verdict lists the names that were searched for, so the
+claim behind a `not_affected` statement can be checked by hand.
+
+`unknown` counts as reachable when planning. Only a package shown to be
+unused is deferred or sent to the dev-major lane; a major upgrade of a
+package whose use could not be established is planned as an ordinary risky
+group, verified and rolled back like any other, and its reason says why it
+was not deferred.
 
 ### Scan scope
 
@@ -734,7 +763,7 @@ uv` and a larger `retries` budget; `trials/candidates.yml` documents each.
 python -m unittest -v
 ```
 
-257 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+No network needed (the count is in the rerun table above, with its date): version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses

@@ -13,6 +13,7 @@ import functools
 import json
 import importlib.metadata as md
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -33,6 +34,23 @@ PY_IMPORT_NAMES = {
     "dnspython": ["dns"], "pyopenssl": ["OpenSSL"], "gitpython": ["git"], "python-multipart": ["multipart"],
     "pymongo": ["pymongo", "bson", "gridfs"], "msgpack-python": ["msgpack"],
 }
+
+# What follows was read from the wheels PyPI served on 2026-12-17 and is used when the project has no installed
+# metadata to say it. Entry point groups another package loads by name (a plugin): such a distribution runs
+# with no import statement anywhere, so it is never shown unused.
+PY_PLUGIN_GROUPS = {
+    "black": ["validate_pyproject.tool_schema"], "gunicorn": ["paste.server_runner"], "jinja2": ["babel.extractors"],
+    "setuptools": ["distutils.commands", "distutils.setup_keywords", "egg_info.writers"],
+}
+# commands a distribution installs under another name than its own: a run file calls these, not the package
+PY_COMMANDS = {"pytest": ["py.test"], "django": ["django-admin"], "black": ["blackd"], "gunicorn": ["gunicornc"],
+               "pip": ["pip3"]}
+# Drivers a framework loads from a URL scheme or a dotted backend path that never names them: Django ENGINE
+# "django.db.backends.postgresql", create_engine("postgresql://..."), a broker or cache URL. That value often
+# exists only at run time (DATABASE_URL), so no search of the source can show such a driver unused.
+IMPLICIT_DRIVERS = frozenset("""psycopg2 psycopg2-binary psycopg psycopg-binary psycopg-c asyncpg pg8000
+mysqlclient pymysql aiomysql asyncmy mysql-connector-python cx-oracle oracledb pyodbc pymssql aioodbc aiosqlite
+redis hiredis django-redis pymongo motor pymemcache python-memcached pylibmc kombu amqp pika""".split())
 
 NODE_BUILTINS = set("""assert async_hooks buffer child_process cluster console constants crypto dgram dns domain
 events fs http http2 https inspector module net os path perf_hooks process punycode querystring readline repl
@@ -55,15 +73,33 @@ class ImportIndex:
     py_dists: dict[str, list[str]] = field(default_factory=dict)  # normalized distribution -> top-level import names
     mentions: list[tuple[str, str]] = field(default_factory=list)  # ("file:line", text) of strings and run files that
                                                                     # can load a package by name (settings, CMD, URLs)
+    py_versions: dict[str, set[str]] = field(default_factory=dict)  # normalized distribution -> versions the names are from
+    py_plugins: dict[str, list[str]] = field(default_factory=dict)  # normalized distribution -> entry point groups
+                                                                    # that another package loads by name
+    commands: dict[str, list[str]] = field(default_factory=dict)  # package -> commands it installs (console scripts, npm bin)
+    no_bins: list[str] = field(default_factory=list)              # npm locks that record no command names (version 1)
+
+
+def _installed(paths: list[str] | None, read) -> None:
+    """Call read(normalized name, distribution) for each installed distribution whose metadata can be read.
+
+    One with damaged metadata (bytes that are not text, a missing file) is skipped whole: it then
+    adds no names, and a package with no known names is reported as unknown, never as unused.
+    """
+    for d in md.distributions(**({"path": paths} if paths is not None else {})):
+        try:
+            name = d.metadata["Name"] if d.metadata else None
+            if name:
+                read(normalize_pypi(str(name)), d)
+        except (UnicodeError, OSError, ValueError, KeyError, AttributeError, TypeError):
+            continue
 
 
 def installed_import_names(paths: list[str] | None = None) -> dict[str, list[str]]:
     """Distribution -> top-level import names from installed metadata (top_level.txt, else RECORD paths)."""
     out: dict[str, set[str]] = {}
-    for d in md.distributions(**({"path": paths} if paths is not None else {})):
-        name = d.metadata["Name"] if d.metadata else None
-        if not name:
-            continue
+
+    def read(n, d):
         tops = (d.read_text("top_level.txt") or "").split()
         if not tops:  # no top_level.txt (most wheels built by modern backends): take it from RECORD paths
             for f in d.files or []:
@@ -72,18 +108,53 @@ def installed_import_names(paths: list[str] | None = None) -> dict[str, list[str
                         and not first.startswith(("__editable__", "_editable_impl_")):  # editable-install finders name no import
                     tops.append(first.split(".")[0])
         if tops:
-            out.setdefault(normalize_pypi(name), set()).update(tops)
+            out.setdefault(n, set()).update(tops)
+    _installed(paths, read)
     return {k: sorted(v) for k, v in out.items()}
 
 
+def installed_entry_points(paths: list[str] | None = None) -> tuple[dict, dict, dict]:
+    """Per normalized distribution: versions, commands it installs, and entry point groups a host loads by name.
+
+    A group named after the distribution itself (virtualenv.create in virtualenv) is loaded by that
+    distribution, whose own use is what is being judged, so it is left out. Any other group
+    (pytest11, paste.server_runner) is a plugin hook: some other package loads it with no import.
+    """
+    versions: dict[str, set[str]] = {}
+    commands: dict[str, set[str]] = {}
+    plugins: dict[str, set[str]] = {}
+
+    def read(n, d):
+        eps = list(d.entry_points)       # read before anything is recorded: a failure then leaves no half of it
+        versions.setdefault(n, set()).add(str(d.version))
+        for ep in eps:
+            if ep.group in ("console_scripts", "gui_scripts"):
+                commands.setdefault(n, set()).add(ep.name)
+            elif normalize_pypi(ep.group.split(".")[0]) != n:
+                plugins.setdefault(n, set()).add(ep.group)
+    _installed(paths, read)
+    return versions, {k: sorted(v) for k, v in commands.items()}, {k: sorted(v) for k, v in plugins.items()}
+
+
+def _site_packages(root: Path) -> list[list[str] | None]:
+    """Where installed metadata may be read from: the project's own environments only.
+
+    The interpreter running Rollguard counts only when it lives inside the project (Rollguard run from
+    the project's venv). Any other interpreter holds other versions of the same distributions, whose
+    names would be taken for the project's and could show a used package as unused.
+    """
+    own = [str(p) for v in (".venv", "venv", ".rollguard-venv") for p in
+           [*(root / v).glob("lib/python*/site-packages"), root / v / "Lib" / "site-packages"] if p.is_dir()]
+    try:
+        Path(sys.prefix).resolve().relative_to(root.resolve())
+        return [own, None]     # None: the running interpreter's own path
+    except (ValueError, OSError):
+        return [own]
+
+
 @functools.cache
-def _interpreter_import_names() -> dict[str, list[str]]:
-    return installed_import_names()
-
-
-def _project_site_packages(root: Path) -> list[str]:
-    return [str(p) for v in (".venv", "venv", ".rollguard-venv") for p in
-            [*(root / v).glob("lib/python*/site-packages"), root / v / "Lib" / "site-packages"] if p.is_dir()]
+def _interpreter_metadata() -> tuple:
+    return installed_import_names(), installed_entry_points()
 
 
 def _walk(root: Path, exts: tuple[str, ...]):
@@ -111,13 +182,18 @@ def _dynamic_import(node: ast.AST, loaders: set[str]) -> bool:
 
 def scan_imports(root: Path) -> ImportIndex:
     idx = ImportIndex()
-    # union, not override: the interpreter running Rollguard may hold another version with other names, and an
-    # extra name can only make a package look used, never unused
-    idx.py_dists = {k: sorted(set(v)) for k, v in _interpreter_import_names().items()}
-    for k, v in installed_import_names(_project_site_packages(root)).items():
-        idx.py_dists[k] = sorted(set(idx.py_dists.get(k, [])) | set(v))
+    for paths in _site_packages(root):
+        names, (vers, cmds, plugs) = (installed_import_names(paths), installed_entry_points(paths)) \
+            if paths is not None else _interpreter_metadata()
+        # union, not override: an extra name can only make a package look used, never unused
+        for into, got in ((idx.py_dists, names), (idx.py_versions, vers), (idx.commands, cmds), (idx.py_plugins, plugs)):
+            for k, v in got.items():
+                into[k] = sorted(set(into.get(k, [])) | set(v))
     for p, rel in _walk(root, ("", ".sh", ".yml", ".yaml", ".service", ".conf", ".json")):
         text = p.read_text(encoding="utf-8", errors="replace")
+        if p.name == "package-lock.json":
+            _lock_bins(text, rel.as_posix(), idx)
+            continue
         if p.name == "package.json":
             try:
                 text = "\n".join(map(str, (json.loads(text).get("scripts") or {}).values()))
@@ -198,6 +274,24 @@ def scan_imports(root: Path) -> ImportIndex:
 RUN_FILE_RE = re.compile(r"^(Dockerfile|Containerfile|Procfile)(\..*)?$|^(docker-)?compose.*\.ya?ml$|.*\.(sh|service|conf)$", re.I)
 
 
+def _lock_bins(text: str, where: str, idx: ImportIndex) -> None:
+    """Commands each locked npm package installs: `tsc` comes from typescript, and a script runs the command."""
+    try:
+        packages = json.loads(text).get("packages")
+    except (ValueError, AttributeError):
+        packages = None
+    if not isinstance(packages, dict):   # a version 1 lock, or one that does not parse: no command names to go by
+        idx.no_bins.append(where)
+        return
+    for key, entry in packages.items():
+        bins = entry.get("bin") if isinstance(entry, dict) else None
+        name = key.rpartition("node_modules/")[2]
+        if not bins or not name:
+            continue
+        got = list(bins) if isinstance(bins, dict) else [name.rpartition("/")[2]]   # a bare path: named after the package
+        idx.commands[name] = sorted(set(idx.commands.get(name, [])) | set(map(str, got)))
+
+
 def _notebook_code(text: str) -> str:
     try:
         cells = json.loads(text).get("cells", [])
@@ -208,16 +302,31 @@ def _notebook_code(text: str) -> str:
 
 
 def _mentioned(names: list[str], idx: ImportIndex) -> str | None:
-    pats = [re.compile(rf"(?<![\w.-]){re.escape(n)}(?![\w-])") for n in names]
+    pats = [re.compile(rf"(?<![\w.-]){re.escape(n)}(?![\w-])") for n in names if n]
     return next((where for where, text in idx.mentions if any(p.search(text) for p in pats)), None)
+
+
+def _commands(c: Component, idx: ImportIndex) -> list[str]:
+    k = _k(c)
+    return sorted(set(idx.commands.get(k, [])) | set(PY_COMMANDS.get(k, []) if c.ecosystem == "PyPI" else []))
+
+
+def _plugin_groups(name: str, idx: ImportIndex) -> list[str]:
+    return sorted(set(idx.py_plugins.get(name, [])) | set(PY_PLUGIN_GROUPS.get(name, [])))
 
 
 def import_names(c: Component, idx: ImportIndex | None = None) -> tuple[list[str], bool]:
     """Import names to look for, and whether they are known (metadata or table) rather than guessed."""
     if c.ecosystem == "PyPI":
         n = normalize_pypi(c.name)
-        known = sorted(set(idx.py_dists.get(n, []) if idx else []) | set(PY_IMPORT_NAMES.get(n, [])))
-        return (known, True) if known else ([n.replace("-", "_")], False)
+        meta = set(idx.py_dists.get(n, [])) if idx else set()
+        # installed names speak for the pinned version only when that is the version installed: a stale venv
+        # holding another release may list other modules. Still searched for, just not taken as the full list.
+        # shortcut: a parent from the dependency graph has no version here, so its installed names are trusted
+        # as they are; pass the resolved version in when the graph carries one.
+        same = not c.version or not idx or not idx.py_versions.get(n) or c.version in idx.py_versions[n]
+        known = set(PY_IMPORT_NAMES.get(n, [])) | (meta if same else set())
+        return (sorted(known | meta), True) if known else (sorted(meta | {n.replace("-", "_")}), False)
     return [c.name], True
 
 
@@ -270,17 +379,32 @@ def assess(c: Component, idx: ImportIndex, parents_of: dict[str, set[str]], symb
     if unsure:
         return Reach("unknown", f"import use could not be established: the import name(s) of {', '.join(unsure)} are not "
                                 "known from installed metadata or Rollguard's table, so a missing import proves nothing")
-    # a package named in a string or run file, or depended on by one that is, may run with no import
-    named = {_k(c), *import_names(c, idx)[0]}
-    for p in seen:
-        named |= {p, *import_names(Component(name=p, version=None, ecosystem=c.ecosystem, source=""), idx)[0]}
+    # a package named in a string or run file, or depended on by one that is, may run with no import; so may
+    # one whose command (py.test, tsc) is named there
+    chain = [c, *(Component(name=p, version=None, ecosystem=c.ecosystem, source="") for p in sorted(seen))]
+    named = {x for m in chain for x in (_k(m), *import_names(m, idx)[0], *_commands(m, idx))}
     if where := _mentioned(sorted(named), idx):
         return Reach("unknown", f"import use could not be established: {where} names {c.name} or a package that depends on it in a string or a run file "
                                 "(settings, a server command, a URL), which can load it with no import statement")
+    if c.ecosystem == "PyPI":
+        for m in chain:
+            if groups := _plugin_groups(_k(m), idx):
+                return Reach("unknown", f"import use could not be established: {m.name} registers entry points "
+                                        f"({', '.join(groups[:3])}) that another package loads by name, so it can run "
+                                        "with no import statement")
+            if _k(m) in IMPLICIT_DRIVERS:
+                return Reach("unknown", f"import use could not be established: {m.name} is a driver that a framework "
+                                        "loads from a URL scheme or a backend path (often set only at run time) "
+                                        "without naming it, so no search of the source can show it unused")
+    elif idx.no_bins:
+        return Reach("unknown", f"import use could not be established: {idx.no_bins[0]} records no command names "
+                                "(lock version 1), so a package run as a command from an npm script cannot be shown unused")
     if dyn := idx.dynamic.get(c.ecosystem):
         return Reach("unknown", f"import use could not be established: first-party code imports by a computed name at "
                                 f"{dyn[0]}, so no package can be shown unused", dyn[:3])
-    return Reach("not-imported", f"no import in {idx.files_scanned} first-party source files and no imported package depends on it")
+    checked = sorted({*import_names(c, idx)[0], *_commands(c, idx)})
+    return Reach("not-imported", f"no import in {idx.files_scanned} first-party source files and no imported package depends on it "
+                                 f"(names searched for: {', '.join(checked)})")
 
 
 def _k(c: Component) -> str:
