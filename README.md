@@ -511,6 +511,19 @@ the dev file, and with the docs file). When the pins that would have to move
 sit in both, no single install can verify them as one group, so the set is
 not built: the fix is planned alone and its reason names the two files.
 
+A pin with its own planned upgrade is checked at the version the plan moves
+it to, not only at the one it has today. If B's own fix (1.5) requires `A<2`
+while A is being fixed at 2.1, the two are not put in one install: B moves on
+to its first release that accepts A 2.1, in the same coupled group, and B 1.5
+stays as the fallback. If no such release exists, both changes stay planned
+and each says `expect a conflict at install`, with the constraint. This is
+one extra check per fix, not repeated: a chain of such clashes is still left
+to the installer.
+
+A fallback can hold fixes that do not depend on each other (the same-major
+step of the lead, a companion's own fix). When a fallback fails it is split
+like any other failed group, so the member that passes alone is kept.
+
 When there is no solution the fix is deferred with the exact constraint, and
 with the file and line of the pin that blocks: `co-upgrade not possible: B 1.0
 requires A<2 and no newer B release accepts A 2.1; the blocking pin is B==1.0

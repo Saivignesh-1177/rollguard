@@ -22,3 +22,7 @@ suture = "suture:main"  # deprecated alias, removed in the next release
 
 [tool.setuptools]
 packages = ["rollguard", "suture"]
+
+[tool.pytest.ini_options]
+# examples/*/tests belong to the demo apps (they need flask) and share the package name "tests".
+testpaths = ["tests"]

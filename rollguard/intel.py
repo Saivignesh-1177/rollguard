@@ -10,6 +10,7 @@ so.
 from __future__ import annotations
 
 import math
+from datetime import date
 
 from .net import Fetcher, OfflineMiss
 
@@ -97,6 +98,14 @@ def severity_of(records: list[dict]) -> dict:
 
 
 # ------------------------------------------------------------------ KEV / EPSS
+def _score_date(raw) -> str | None:
+    """The score date FIRST sent, or None when it is missing or not a plain YYYY-MM-DD date."""
+    try:
+        return raw if date.fromisoformat(raw).isoformat() == raw else None
+    except (TypeError, ValueError):
+        return None
+
+
 class Intel:
     def __init__(self, fetcher: Fetcher):
         self.fetcher = fetcher
@@ -124,6 +133,19 @@ class Intel:
             except (OfflineMiss, OSError, ValueError) as e:
                 self.notes.append(f"EPSS unavailable for {len(chunk)} CVEs: {e}")
                 continue
-            for row in data.get("data", []):
-                out[row["cve"]] = {"epss": float(row["epss"]), "percentile": float(row["percentile"]), "date": row.get("date")}
+            rows = data.get("data") if isinstance(data, dict) else None
+            if not isinstance(rows, list):
+                self.notes.append(f"EPSS unavailable for {len(chunk)} CVEs: the answer has no list of scores")
+                continue
+            bad = 0
+            for row in rows:
+                try:
+                    score, pct = float(row["epss"]), float(row["percentile"])
+                    if not (0 <= score <= 1 and 0 <= pct <= 1):   # also refuses NaN
+                        raise ValueError("not a probability")
+                    out[row["cve"]] = {"epss": score, "percentile": pct, "date": _score_date(row.get("date"))}
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    bad += 1
+            if bad:
+                self.notes.append(f"EPSS: unreadable rows skipped in the FIRST answer: {bad}")
         return out
