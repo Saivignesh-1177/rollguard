@@ -25,7 +25,7 @@ import shutil
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import plan as planmod
@@ -146,12 +146,18 @@ def unverified_reason(g: planmod.Group, ver: Verifier, v: Verification) -> str:
     """Why a group that passed every step that ran still was not checked, or "" when it was.
 
     Passing the project's tests says nothing about a file those tests never read. A Dockerfile is
-    exercised only by the container smoke check of that Dockerfile; a package.json only when apply
-    ran npm install and the tests for it, which it does for one at the project root of a Node project.
+    exercised only by the container smoke check of that Dockerfile; a package.json at the root of a
+    Node project by npm install and the tests; a package.json anywhere else (a sub-project) only by
+    the test command configured for it under "subprojects", after npm regenerated its lock.
     """
     ran = {s.name for s in v.steps}
     gaps = []
     for ch in g.changes:
+        if any(Path(lk).name == "poetry.lock" for lk in ch.relock) and not planmod.tests_use_poetry(ver.cfg):
+            gaps.append("poetry regenerated the lock, but the tests did not install from poetry.lock (the install "
+                        "step reads requirements files, pyproject.toml and uv.lock); a test_command that runs `poetry install`, "
+                        "such as `poetry install` then `poetry run pytest`, has the new lock tested")
+            continue
         if ch.ecosystem == "docker":
             if ch.source != ver.cfg["smoke"].get("dockerfile", "Dockerfile"):
                 gaps.append(f"{ch.source} is not the Dockerfile the container smoke check builds")
@@ -160,7 +166,14 @@ def unverified_reason(g: planmod.Group, ver: Verifier, v: Verification) -> str:
                             f"({ver.smoke_off})")
         elif ch.ecosystem == "npm":
             pj = (Path(ch.source).parent / "package.json").as_posix()
-            if ver.kind != "node" or Path(ch.source).parent != Path("."):
+            d = ver.npm_dir(ch)
+            if d is not None and d in ver.sub_tested:
+                continue    # its lock was regenerated and the sub-project's own test command passed
+            if d is not None and "sublock" in ran:
+                gaps.append(f"npm regenerated {(Path(d) / 'package-lock.json').as_posix()} from the edited {pj}, but no "
+                            f'test or build command is configured for that sub-project ("subprojects": {{"{d}": '
+                            f'{{"test_command": [...]}}}} in rollguard.json), so nothing exercised it')
+            elif d is not None:
                 gaps.append(f"{pj} is not installed or tested by apply (it runs npm only for a package.json at the "
                             f"root of a Node project)")
             elif not ran & {"install", "tests"}:
@@ -319,10 +332,19 @@ def run_apply(root: Path, cfg: dict, the_plan: planmod.Plan, write: bool = False
             gr = _try(ws, ver, g, baseline_out, log)
             res.groups.append(gr)
             rolled = gr.outcome == "rolled-back"    # read first: split_retry relabels a split group "split"
-            res.groups += split_retry(ws, ver, g, gr, baseline_out, log, cfg) if rolled else []
+            split = split_retry(ws, ver, g, gr, baseline_out, log, cfg) if rolled else []
+            res.groups += split
             if rolled and g.fallback:
-                log(f"  trying fallback {g.fallback.id}")
-                res.groups.append(_try(ws, ver, g.fallback, baseline_out, log))
+                # the split may already have moved some packages; their fallback edits would match nothing
+                moved = {c["package"] for r in split if r.outcome != "rolled-back" for c in r.changes}
+                fb = g.fallback
+                if moved:
+                    fb = replace(fb, changes=[c for c in fb.changes if c.package not in moved])
+                if fb.changes:
+                    log(f"  trying fallback {fb.id}")
+                    res.groups.append(_try(ws, ver, fb, baseline_out, log))
+                else:
+                    log(f"  fallback {fb.id} not tried: the split already kept every package it would move")
         if followup is not None:
             for g in followup(ws.project, len(the_plan.groups) + 1):
                 log(f"second pass {g.id}: {g.title}")

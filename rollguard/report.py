@@ -56,7 +56,8 @@ def evidence(scan, the_plan=None, applied=None, residual=None, offline=False) ->
         "summary": summarize(scan, the_plan, applied, residual),
         "notes": scan.notes,
         "images": scan.images,
-        "scan_scope": {"excluded": getattr(scan, "excluded", {}), "settings": scan.config.get("scan", {})},
+        "scan_scope": {"excluded": getattr(scan, "excluded", {}), "settings": scan.config.get("scan", {}),
+                       "excluded_advisories": getattr(scan, "excluded_advisories", {})},
         "findings": [f.to_dict() for f in scan.findings],
         "plan": the_plan.to_dict() if the_plan else None,
         "apply": asdict(applied) if applied else None,
@@ -69,6 +70,7 @@ def _md_escape(s: str) -> str:
 
 
 def markdown(ev: dict) -> str:
+    from .plan import partial_text
     s = ev["summary"]
     L = [f"# Rollguard remediation report: {ev['project']}", "",
          f"Generated {ev['generated']} by rollguard {ev['tool']['version']} ({ev['mode']}).", "",
@@ -132,6 +134,8 @@ def markdown(ev: dict) -> str:
             for c in g["changes"]:
                 L.append(f"- {c['package']} {c['current']} -> {c['target']} ({c['bump']}): clears {len(c['clears'])}, "
                          f"leaves {len(c['remaining'])}. {c['reason']}.")
+                if partial_text(c):
+                    L.append(f"  - {partial_text(c)}.")
             v = g.get("verification") or {}
             for st in v.get("steps", []):
                 L.append(f"- {st['name']}: {'passed' if st['ok'] else 'FAILED'} in {st['seconds']}s ({_md_escape(st['detail'])})")
@@ -183,13 +187,32 @@ def markdown(ev: dict) -> str:
         for f in ev["residual_findings"]:
             L.append(f"- {f['priority']} {f['id']} {f['package']} {f['version']} (reach: {f['reach']['status']})")
         L.append("")
+    partial = [(g, c) for g in (ev.get("apply") or {}).get("groups", []) if g["outcome"] in ("kept", "unverified")
+               for c in g["changes"] if c.get("remaining")]
+    if partial:
+        L += ["## Partial fixes", "", "These upgrades were kept but do not clear every advisory of their package. "
+              "The advisories named here are still open and are in the list above.", "",
+              "| package | now at | still open | next version that clears them | why it was not chosen |", "|---|---|---|---|---|"]
+        for g, c in partial:
+            p = c.get("partial") or {}
+            L.append(f"| {c['package']} | {c['target']} (from {c['current']}, {g['group']}) | {', '.join(c['remaining'])} | "
+                     f"{p.get('next_version') or 'none published'} {('(' + p['bump'] + ')') if p.get('bump') else ''} | "
+                     f"{_md_escape(p.get('why_not', ''))} |")
+        L.append("")
     left_out = (ev.get("scan_scope") or {}).get("excluded") or {}
     L += ["## Scan scope", ""]
     if left_out:
         L += ["Manifests in these directories were not scanned. They are counted in no number above. "
               "Scan one with `--include <directory>` or `scan.include` in rollguard.json, or all of them with "
-              "`--no-default-excludes`.", "", "| directory | manifest files left out |", "|---|---|"]
-        L += [f"| `{_md_escape(d)}/` | {', '.join(f'`{_md_escape(f)}`' for f in files[:8])}"
+              "`--no-default-excludes`.", ""]
+        counts = (ev.get("scan_scope") or {}).get("excluded_advisories") or {}
+        if counts:
+            L += [f"These directories hold {sum(counts.values())} advisories that the headline number of "
+                  f"{s['findings']} findings does not include. Nothing in them was planned, changed or fixed.", ""]
+        else:
+            L += ["The advisories in them were not counted.", ""]
+        L += ["| directory | advisories not counted above | manifest files left out |", "|---|---|---|"]
+        L += [f"| `{_md_escape(d)}/` | {counts.get(d, 'not counted')} | {', '.join(f'`{_md_escape(f)}`' for f in files[:8])}"
               f"{f' and {len(files) - 8} more' if len(files) > 8 else ''} |" for d, files in sorted(left_out.items())]
     else:
         L.append("Every manifest found below the project root was scanned; no directory was left out.")
