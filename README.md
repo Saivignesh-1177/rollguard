@@ -595,7 +595,8 @@ plan, so two runs retry the same sets in the same order. A coupled group
 several pins of one package.
 
 The work is bounded per failed group by `"retry"` in rollguard.json:
-`{"split": true, "max_attempts": 8, "max_seconds": 1800}`. Members not
+`{"split": true, "max_attempts": 8, "max_seconds": 1800}`. A fallback that
+fails is a group of its own and gets its own budget. Members not
 reached before the budget ran out stay rolled back and the report says they
 were not retried; they are not blamed. `--no-split` on apply restores the old
 whole group rollback, `--split-attempts N` sets the attempt budget. In the
