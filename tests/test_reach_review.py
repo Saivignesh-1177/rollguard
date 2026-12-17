@@ -337,7 +337,11 @@ class RuntimeDeclarations(Base):
             "dynamic dependencies": {**dev, **run, "pyproject.toml": '[project]\ndynamic = ["version", "dependencies"]\n'},
             "a Pipfile": {**dev, **run, "Pipfile": "[packages]\nother = '*'\n"},
             "a runtime requirement given as a URL": {**dev, "requirements.txt": "used==1.0\nother @ https://example.org/other.zip\n"},
-            "the same in pyproject.toml": {**dev, "pyproject.toml": '[project]\ndependencies = ["used==1.0", "other @ https://example.org/o.zip"]\n'},
+            "an extra of a runtime dependency": {**dev, "pyproject.toml": '[project]\ndependencies = ["used[standard]>=1.0"]\n'},
+            "the same in requirements.txt": {**dev, "requirements.txt": "used[standard]\n"},
+            "an include that is not found": {**dev, "requirements.txt": 'used==1.0\n-r "requirements-dev.txt"\n'},
+            "a conda environment": {**dev, **run, "environment.yml": "dependencies:\n  - other\n"},
+            "a URL in pyproject.toml": {**dev, "pyproject.toml": '[project]\ndependencies = ["used==1.0", "other @ https://example.org/o.zip"]\n'},
         }
         for why, files in cases.items():
             with self.subTest(why):
@@ -359,6 +363,8 @@ class RuntimeDeclarations(Base):
             "a peer": ({"peerDependencies": {"quietlib": "1"}}, {"node_modules/quietlib": {"peer": True, **pkg}}),
             "a peer also listed for development": ({"peerDependencies": {"quietlib": "1"}, "devDependencies": {"quietlib": "1"}},
                                                    {"node_modules/quietlib": {"dev": True, **pkg}}),
+            "a peer under another name, also for development": ({"peerDependencies": {"q": "npm:quietlib@1"}},
+                                                               {"node_modules/q": {"name": "quietlib", "dev": True, **pkg}}),
             "declared by nobody": ({}, {"node_modules/quietlib": pkg}),
             "two copies, one for development": ({"dependencies": {"used": "1"}}, {
                 "node_modules/a/node_modules/quietlib": {"dev": True, **pkg}, "node_modules/b/node_modules/quietlib": pkg}),
@@ -370,8 +376,15 @@ class RuntimeDeclarations(Base):
             {"devDependencies": {"quietlib": "1"}}, {**used, "node_modules/quietlib": {"dev": True, **pkg}})}), "not-imported")
 
     def test_a_lock_entry_of_an_odd_shape_is_skipped(self):
-        self.files({"package-lock.json": self.lock({}, {"node_modules/a": 7, "node_modules/b": {"version": "1.0.0"}})})
+        self.files({"package-lock.json": self.lock({}, {"node_modules/a": 7, "node_modules/c": {"name": 5},
+                                                             "node_modules/d": {"version": 5}, "node_modules/b": {"version": "1.0.0"}})})
         self.assertEqual([c.name for c in sbom.inventory(self.root, use_syft=False)], ["b"])
+
+    def test_a_file_of_blank_lines_is_read_in_linear_time(self):
+        self.files({"requirements.txt": "used==1.0\n" + (" " * 200 + "\n") * 20_000, "requirements-dev.txt": "quietlib==1.0\n"})
+        t = time.perf_counter()
+        sbom.inventory(self.root, use_syft=False)
+        self.assertLess(time.perf_counter() - t, 5)
 
     def test_random_layouts_never_show_a_runtime_declaration_unused(self):
         # proves: wherever else it is also declared, one runtime declaration of a package is enough

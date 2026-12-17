@@ -100,8 +100,8 @@ apply installs dependencies and runs the project's tests, so use it on code you 
 
 The next step, from the same install, runs the whole loop on the demo:
 `rollguard apply examples/flask-app --offline --cache tests/fixtures/cache --no-syft --no-docker --no-git --out-dir out`.
-The run recorded in [docs/demo.txt](docs/demo.txt) (2026-12-17, my laptop)
-ended with:
+[docs/demo.txt](docs/demo.txt) records the same run from a clone in git mode
+(2026-12-17, my laptop). It ended like this, commit hashes left out:
 
 ```text
   G1 kept
@@ -446,11 +446,20 @@ word that says otherwise (`requirements-no-dev.txt`,
 be deployed. Every other entry counts as a runtime one, including all of a
 uv.lock, whose development groups Rollguard does not tell apart.
 
-The Python marks hold only when Rollguard can read what the project needs at
-run time. They are all set aside, and nothing in Python is shown unused, when
-the scan finds no runtime requirement at all, a requirement given as a URL, a
-Pipfile, requirements in `setup.py` or `setup.cfg`, a
-`pyproject.toml` with dynamic dependencies, or a Poetry one with no lock.
+Rollguard reads Python requirements from `requirements*.txt` and the files
+they include, `pyproject.toml`, `poetry.lock` and `uv.lock`. A pin in a
+development file proves little when the project also declares runtime needs
+somewhere else, so in these cases nothing in Python is shown unused:
+
+- no runtime requirement was found at all
+- a runtime requirement is a URL or names an extra (`fastapi[standard]`),
+  or includes a file that is not there
+- there is a Pipfile, a conda `environment.yml`, or a `setup.py` or
+  `setup.cfg` with requirements
+- a `pyproject.toml` has dynamic dependencies, or is a Poetry one with no
+  lock
+
+A runtime list under any other file name is not seen.
 
 Read a `not_affected` statement as "nothing imports or names it", which is
 what its impact statement says. A name set only in one of the files left out
