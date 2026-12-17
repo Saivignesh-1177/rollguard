@@ -33,6 +33,8 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
     lane: dict[str, str] = {}      # package -> outcome of its dev-major group
     if apply_result is not None:
         for gr in apply_result.groups:
+            if gr.outcome == "split":
+                continue   # its members follow as their own retried groups, kept or rolled back
             for ch in gr.changes:
                 if ch.get("lane") == "dev-major" and lane.get(ch["package"]) != "kept":
                     lane[ch["package"]] = gr.outcome if gr.outcome != "rolled-back" else f"rolled-back: {gr.reason}"
