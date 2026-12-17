@@ -120,7 +120,7 @@ def summarize(result: dict, scan_ev: dict | None, plan_ev: dict | None, apply_ev
 
 
 DEFERRAL_CATEGORY = (       # first match wins; the text is what plan.py writes as the deferral reason
-    ("deferred_policy", ("deferred by policy",)),
+    ("deferred_policy", ("deferred by policy", "the dev-major lane is on, but nothing in apply tests")),
     ("blocked", ("no released version clears these advisories within the constraints", "co-upgrade not possible")),
     ("unsupported", ("is not installed", "does not regenerate", "transitive dependency", "could not be edited in place",
                      "release line", "no newer tag", "build ARG", "`poetry update` does not make")),

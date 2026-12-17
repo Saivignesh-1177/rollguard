@@ -1,0 +1,295 @@
+"""Which files the reachability scan reads, and what it costs.
+
+The scan once opened a fixed list of file names, and every name missing from that list (Dockerfile.prod,
+angular.json, a shell script with no extension) hid a use and produced a false `not_affected`. It now reads
+every text file except the ones it names, so a kind of file nobody thought of gives "unknown".
+"""
+import json
+import random
+import string
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from rollguard import config, plan, reach, sbom, vex
+from rollguard.sbom import Component
+from tests.test_reach_loaders import Base, comp, finding
+from tests.test_reach_review import lock, npm
+
+APP = "import os\n"
+
+
+class EveryTextFileCounts(Base):
+    def test_a_server_command_in_any_file_is_never_unused(self):
+        # regression: each of these read "not imported" for flask, whose command the file runs
+        names = ("Dockerfile.prod", "prod.Dockerfile", "docker/Dockerfile.web", "Containerfile.dev", "Procfile.dev", "Makefile.am",
+                 "Makefile.inc", ".justfile", "Dockerfile.j2", "start.bash", "run.bat", "run.cmd", "run.ps1", "supervisor.cfg",
+                 "chart/deploy.tpl", "ecs-task.json", "Jenkinsfile", "main.tf", "crontab", "app.socket", "app.timer", "app.json",
+                 "deploy/environment-vars.yaml", "some.kind-nobody-thought-of")
+        for path in names:
+            with self.subTest(path):
+                self.files({path: "flask run --port 80\n"})
+                self.assertEqual(self.status(comp("flask"), code=APP).status, "unknown")
+                (self.root / path).unlink()
+        self.assertEqual(self.status(comp("flask"), code=APP).status, "not-imported")     # the control
+
+    def test_a_script_with_no_extension(self):
+        # proves: a shell script is read whatever its shebang; a node one is read as JavaScript
+        for first in ("#!/bin/sh", "#!/usr/bin/env -S uv run", "#!/usr/bin/env bash"):
+            with self.subTest(first):
+                self.files({"bin/start": f"{first}\nexec flask run\n"})
+                self.assertEqual(self.status(comp("flask"), code=APP).status, "unknown")
+        self.files({"bin/cli": "#!/usr/bin/env node\nrequire('left-pad')\n", "package-lock.json": lock({})})
+        self.assertEqual(self.status(npm("left-pad")).status, "imported")
+
+    def test_python_under_another_name(self):
+        # regression: these files import requests, and it read "not imported"
+        for path in ("gui.pyw", "x.cgi", "x.fcgi", "api/spec/x.pyx", "api/spec/site.wsgi"):
+            with self.subTest(path):
+                self.files({path: "#!/usr/bin/env python3\nimport requests\n"})
+                self.assertIn(self.status(comp("requests"), code=APP).status, ("imported", "unknown"))
+                (self.root / path).unlink()
+
+    def test_encodings(self):
+        # proves: a byte order mark and UTF-16 (what PowerShell writes by default) do not hide the name
+        for path, data in (("run.ps1", "flask run\n".encode("utf-16")), ("run2.ps1", b"\xfe\xff" + "flask run\n".encode("utf-16-be")),
+                           ("m.py", "\ufeffimport flask\n".encode()), ("old.py", "import flask\rx = 1\r".encode())):
+            with self.subTest(path):
+                self.files({path: data})
+                self.assertIn(self.status(comp("flask"), code=APP).status, ("imported", "unknown"))
+                (self.root / path).unlink()
+
+    def test_npm_packages_named_only_in_configuration(self):
+        # regression: none of these files is JavaScript, and each loads the package it names
+        base = {"package-lock.json": lock({}), "index.js": "let x = 1;\n"}
+        for path, text, name in (
+                (".babelrc", '{"presets": ["acme-env"]}', "acme-env"), ("babel.config.json", '{"presets": ["@acme/env"]}', "@acme/env"),
+                ("package.json", '{"name": "app", "jest": {"runner": "acme-jest"}}', "acme-jest"),
+                ("angular.json", '{"builder": "@acme/build-angular:browser"}', "@acme/build-angular"),
+                (".postcssrc", "plugins: [autoprefixer]\n", "autoprefixer"), ("src/a.coffee", "x = require 'left-pad'\n", "left-pad"),
+                ("src/a.styl", "@import 'nib'\n", "nib"), ("views/a.ejs", "<% require('left-pad') %>\n", "left-pad")):
+            with self.subTest(path):
+                self.files({**base, path: text})
+                self.assertEqual(self.status(npm(name)).status, "unknown")
+                (self.root / path).unlink()
+        self.files(base)
+        self.assertEqual(self.status(npm("left-pad")).status, "not-imported")     # the control
+
+    def test_the_files_left_out(self):
+        # proves: prose, lists of dependencies, Rollguard's own report and an image say nothing about use
+        self.files({"README.md": "flask", "notes.txt": "flask", "yarn.lock": "flask", "setup.cfg": "install_requires = flask",
+                    "requirements/base.in": "flask", "environment.yml": "name: x\ndependencies:\n  - flask\n",
+                    "rollguard-report/evidence.json": '"flask"', "rollguard-report/vex.openvex.json": '"flask"',
+                    "bom.json": '"flask"', "logo.png": b"\x89PNG\0\0 flask ", "tests/Dockerfile": "flask run",
+                    "package.json": '{"name": "flask", "dependencies": {"flask": "1"}}',
+                    "pyproject.toml": "[project]\ndependencies = ['flask']\n", "Pipfile": "[packages]\nflask = '*'\n"})
+        self.assertEqual(self.status(comp("flask"), code=APP).status, "not-imported")
+
+    def test_a_file_that_may_hold_secrets_is_never_opened(self):
+        # proves: .env, keys and registry credentials are passed over by name, before any read
+        names = (".env", ".env.production", ".npmrc", ".pypirc", ".netrc", "server.pem", "tls.key", "id_rsa", "id_ed25519")
+        self.files({n: "flask" for n in names} | {"app.py": APP})
+        opened, real = [], type(self.root).open
+
+        def spy(p, *a, **k):
+            opened.append(p.name)
+            return real(p, *a, **k)
+        with mock.patch.object(type(self.root), "open", spy):
+            reach.scan_imports(self.root)
+        self.assertIn("app.py", opened)
+        self.assertFalse(set(opened) & set(names))
+
+    def test_commands_defined_in_a_manifest(self):
+        # proves: the task tables of pyproject.toml and Pipfile count, though the dependency lists beside them do not
+        for path, text in (("pyproject.toml", "[project]\ndependencies = ['flask']\n[tool.poe.tasks]\nserve = 'flask run'\n"),
+                           ("pyproject.toml", "[tool.pdm.scripts]\nserve = {cmd = 'flask run'}\n"),
+                           ("pyproject.toml", "[tool.pixi]\ntasks = {serve = 'flask run'}\n"),
+                           ("Pipfile", "[packages]\nflask = '*'\n[scripts]\nserve = 'flask run'\n")):
+            with self.subTest(text):
+                self.files({path: text})
+                self.assertEqual(self.status(comp("flask"), code=APP).status, "unknown")
+                (self.root / path).unlink()
+
+    def test_a_file_that_cannot_be_read_leaves_every_package_unknown(self):
+        # proves: "nothing names it" is not claimed when one file was never seen, and the verdict names that file
+        self.files({"deploy.yaml": "flask"})
+        real = type(self.root).read_bytes
+
+        def locked(p):
+            if p.name == "deploy.yaml":
+                raise PermissionError(13, "denied", str(p))
+            return real(p)
+        with mock.patch.object(type(self.root), "read_bytes", locked):
+            r = self.status(comp("requests"), code=APP)
+        self.assertEqual(r.status, "unknown")
+        self.assertIn("deploy.yaml could not be read", r.detail)
+
+    def test_a_directory_that_cannot_be_listed_leaves_every_package_unknown(self):
+        def walk(root, onerror):
+            onerror(PermissionError(13, "denied", str(self.root / "secret")))
+            return iter([(str(root), [], ["app.py"])])
+        with mock.patch.object(reach.os, "walk", walk):
+            r = self.status(comp("requests"), code=APP)
+        self.assertEqual(r.status, "unknown")
+        self.assertIn("secret could not be read", r.detail)
+
+
+class LoadedWithoutItsName(Base):
+    def test_npm_drivers_engines_and_plugins(self):
+        # proves: the URL scheme, the template's file extension or a short name loads these, so a search for the
+        # package's own name shows nothing
+        self.files({"package-lock.json": lock({}), "index.js": "knex(process.env.DATABASE_URL)\n"})
+        for name in ("pg", "mysql2", "mongodb", "ejs", "pug", "@babel/preset-env", "eslint-plugin-react", "eslint-config-airbnb",
+                     "karma-jasmine", "css-loader", "ts-transform-x"):
+            with self.subTest(name):
+                self.assertEqual(self.status(npm(name)).status, "unknown")
+        for name in ("left-pad", "configstore", "pluginless"):       # the pattern is whole words, not substrings
+            with self.subTest(name):
+                self.assertEqual(self.status(npm(name)).status, "not-imported")
+
+    def test_an_engine_named_by_a_file_extension(self):
+        # proves: Express requires `whiskers` for render('index.whiskers'), an engine no list here holds
+        self.files({"package-lock.json": lock({}), "index.js": "res.render('index.whiskers')\n"})
+        self.assertEqual(self.status(npm("whiskers")).status, "unknown")
+
+    def test_the_import_function_in_any_position(self):
+        # regression: only a direct call counted, so each of these left "unused" standing
+        for code in ("mods = list(map(__import__, names))\n", "import importlib\nload = importlib.import_module\nload(x)\n",
+                     "import importlib\nf = getattr(importlib, 'import_module')\nf(x)\n", "from importlib import import_module as im\nim(x)\n",
+                     "from django.utils.module_loading import import_string\nimport_string(path)\n", "import pkgutil\npkgutil.resolve_name(x)\n",
+                     "import runpy\nrunpy.run_module(x)\n", "print 'python 2'\nm = __import__(name)\n", "cimport numpy\nm = import_module(name)\n"):
+            with self.subTest(code):
+                self.assertEqual(self.status(comp("requests"), code=code).status, "unknown")
+        self.assertEqual(self.status(comp("requests"), code="import importlib\nimportlib.import_module('json')\n").status, "not-imported")
+
+    def test_a_computed_require_in_any_position(self):
+        for code in ("names.map(require)\n", "require('acme-' + kind)\n", "import(name)\n", "const r = require;\n"):
+            with self.subTest(code):
+                self.files({"package-lock.json": lock({}), "index.js": code})
+                self.assertEqual(self.status(npm("left-pad")).status, "unknown")
+
+    def test_notebook_commands(self):
+        for line in ("%load_ext sql_magic", "!python -msql_magic"):
+            with self.subTest(line):
+                self.files({"a.ipynb": json.dumps({"cells": [{"cell_type": "code", "source": [line + "\n", "x = 1\n"]}]})})
+                self.dist("sql-magic") if not list(self.root.glob(".venv/lib/*/site-packages/sql_magic*")) else None
+                self.assertEqual(self.status(comp("sql-magic")).status, "unknown")
+
+    def test_an_entry_point_file_that_cannot_be_read_may_hold_a_plugin(self):
+        self.dist("acme", entry_points="[pytest11\nbroken")
+        self.assertEqual(self.status(comp("acme")).status, "unknown")
+
+    def test_the_second_import_name_and_a_submodule_reached_by_attribute(self):
+        self.assertEqual(self.status(comp("python-multipart"), code="import python_multipart\n").status, "imported")
+        self.assertEqual(self.status(comp("protobuf"), code="import google\nx = google.protobuf.message\n").status, "imported")
+
+
+class Cost(Base):
+    """Project content is untrusted: cost must grow in step with size. Budgets are CPU time, with a wide margin."""
+
+    def timed(self, fn, budget):
+        t0 = time.process_time()
+        out = fn()
+        self.assertLess(time.process_time() - t0, budget)
+        return out
+
+    def test_a_lock_with_many_aliases_and_commands(self):
+        # regression: the list was sorted again for each entry; 10,000 aliases took 24 s and 10,000 commands 49 s
+        self.files({"package-lock.json": lock({f"node_modules/a{i}": {"name": "lodash", "version": "1", "bin": {f"b{i}": "x"}}
+                                               for i in range(20_000)})})
+        idx = self.timed(lambda: reach.scan_imports(self.root), 15)
+        self.assertEqual((len(idx.aliases["lodash"]), len(idx.commands["lodash"])), (20_000, 20_000))
+
+    def test_many_imports_in_files_that_need_line_numbers(self):
+        # regression: the line number was counted from the top for each match; 100,000 lines took 45 s
+        self.files({"big.pyx": "import a\n" * 60_000 + "print 'x'\n", "big.js": "require(x)\n" * 60_000,
+                    "static.js": "require('p')\n" * 60_000})
+        idx = self.timed(lambda: reach.scan_imports(self.root), 20)
+        self.assertEqual((idx.py["a"][-1], idx.dynamic["npm"][-1], idx.js["p"][-1]), ("big.pyx:60000", "big.js:60000", "static.js:60000"))
+
+    def test_many_verdicts_over_a_large_tree(self):
+        # regression: each verdict searched the whole source again when its words occurred anywhere in it; 295
+        # packages over 22 MB took 285 s
+        words = ["is", "number", "types", "node"]
+        for n in range(8):
+            self.files({f"src/{n}.js": "".join(f"const is{i} = number[{i}] + types.node;\n" for i in range(12_000))})
+        self.files({"package-lock.json": lock({})})
+        idx = reach.scan_imports(self.root)
+        got = self.timed(lambda: [reach.assess(npm("-".join([*words, str(i)])), idx, {}).status for i in range(3000)], 10)
+        self.assertEqual(set(got), {"not-imported"})
+
+    def test_one_very_long_dotted_word(self):
+        self.files({"a.yaml": "a." * 400_000, "b.yaml": "@a/" * 200_000, "c.yaml": "-" * 900_000})
+        self.timed(lambda: reach.scan_imports(self.root), 20)
+
+
+class Randomized(Base):
+    def test_a_name_put_anywhere_in_any_text_file_is_never_unused(self):
+        # property: for a random file name, random text around it and random letter case, a whole-word mention of the
+        # package means the verdict is not "not-imported"
+        rng = random.Random(20261217)
+        self.files({"package-lock.json": lock({}), "index.js": "let x = 1;\n"})
+        for _ in range(150):
+            name = "".join(rng.choice(string.ascii_lowercase) for _ in range(7))
+            if rng.random() < .5:
+                name = f"@{name[:3]}/{name}-x"
+            before, after = rng.choice(" \n\t'\"=:,[({/`|;$@"), rng.choice(" \n\t'\"=:,])}/`|;.@")
+            text = "".join(rng.choice(string.printable) for _ in range(40)) + before + \
+                "".join(c.upper() if rng.random() < .2 else c for c in name) + after + "".join(rng.choice(string.printable) for _ in range(40))
+            path = "".join(rng.choice(string.ascii_lowercase) for _ in range(5)) + rng.choice(("", ".x", ".yaml", ".json", ".conf", ".sh"))
+            self.files({path: text})
+            with self.subTest(path=path, text=text):
+                self.assertNotEqual(reach.assess(npm(name), reach.scan_imports(self.root), {}).status, "not-imported")
+            (self.root / path).unlink()
+
+
+class VexKeys(unittest.TestCase):
+    def build(self, findings, groups):
+        return vex.build("proj", findings, SimpleNamespace(groups=[SimpleNamespace(**g) for g in groups]))["statements"]
+
+    def change(self, current, target, eco="PyPI", lane="dev-major", remaining=()):
+        return {"ecosystem": eco, "package": "acme", "current": current, "target": target, "remaining": list(remaining), "lane": lane}
+
+    def group(self, ch, outcome="kept", steps=("install", "tests"), reason=""):
+        return {"outcome": outcome, "reason": reason, "changes": [ch], "verification": {"steps": [{"name": s, "ok": True} for s in steps]}}
+
+    def test_one_package_at_two_versions_or_in_two_ecosystems_keeps_its_own_note(self):
+        # regression: notes were keyed by name alone, so an imported package got "no application code imports acme"
+        unused, used = reach.Reach("not-imported", "no import"), reach.Reach("imported", "imported by app.py:1")
+        a, b = comp("acme", version="1.0"), comp("acme", version="2.0")
+        c = Component(name="acme", version="1.0", ecosystem="npm", source="package.json")
+        sts = self.build([finding(a, unused), finding(b, used), finding(c, used)],
+                         [self.group(self.change("1.0", "3.0")), self.group(self.change("2.0", "2.1", lane="")),
+                          self.group(self.change("1.0", "1.1", eco="npm", lane=""))])
+        self.assertIn("dev-major lane", sts[0]["status_notes"])
+        self.assertNotIn("status_notes", sts[1])
+        self.assertNotIn("status_notes", sts[2])
+
+    def test_a_sub_project_test_run_counts_as_a_test_run(self):
+        [st] = self.build([finding(comp("acme"), reach.Reach("not-imported", "x"))],
+                          [self.group(self.change("1.0", "3.0"), steps=("subtests",))])
+        self.assertIn("ran and passed with the new version: subtests", st["status_notes"])
+
+    def test_a_kept_fallback_is_not_described_as_the_old_version(self):
+        # regression: the statement said "so acme stays at 1.0" after the fallback had moved it to 1.5
+        [st] = self.build([finding(comp("acme"), reach.Reach("not-imported", "x"))],
+                          [self.group(self.change("1.0", "3.0"), outcome="rolled-back", reason="tests failed"),
+                           self.group(self.change("1.0", "1.5", lane="", remaining=["CVE-1"]))])
+        self.assertEqual(st["status"], "not_affected")
+        self.assertIn("the fallback acme 1.5, which is still affected, was kept", st["impact_statement"])
+        self.assertNotIn("stays at", st["impact_statement"])
+
+
+class Locks(Base):
+    def test_dependency_tables_of_an_odd_shape(self):
+        # regression: "peerDependencies": [] raised out of the scan
+        for odd in ([], "x", None, 5):
+            with self.subTest(odd):
+                self.files({"package-lock.json": lock({"node_modules/a": {
+                    "version": "1", "dependencies": odd, "optionalDependencies": odd, "peerDependencies": odd}})})
+                self.assertEqual([c.name for c in sbom.parse_package_lock(self.root / "package-lock.json", self.root)], ["a"])
+
+
+if __name__ == "__main__":
+    unittest.main()
