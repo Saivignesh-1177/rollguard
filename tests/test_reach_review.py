@@ -1,0 +1,239 @@
+"""Regressions from the review of the reachability change: each case below read "not imported" (and so
+`not_affected` in the VEX file) for a package the project does use, or let one odd file stop the scan.
+"""
+import json
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from rollguard import reach, registry, sbom, vex
+from rollguard.sbom import Component
+from tests.test_reach_loaders import Base, comp, finding
+
+
+def npm(name, source="package-lock.json", version="1.0.0"):
+    return Component(name=name, version=version, ecosystem="npm", source=source)
+
+
+def lock(packages):
+    return json.dumps({"lockfileVersion": 3, "packages": {"": {"name": "app"}, **packages}})
+
+
+class NpmLoadedByName(Base):
+    def unused(self, name, files, parents=None):
+        self.files(files)
+        return self.status(npm(name), parents).status == "not-imported"
+
+    def test_a_package_named_in_the_source_is_never_unused(self):
+        # proves: a view engine, a database client and a webpack loader are named in a string, and that counts
+        for name, src in (("ejs", "const app = require('express')();\napp.set('view engine', 'ejs');\n"),
+                          ("pg", "const db = require('knex')({ client: 'pg' });\n"),
+                          ("babel-loader", "module.exports = { module: { rules: [{ use: 'babel-loader' }] } };\n")):
+            with self.subTest(name):
+                self.assertFalse(self.unused(name, {"package-lock.json": lock({f"node_modules/{name}": {"version": "1.0.0"}}),
+                                                    "server.js": src}))
+
+    def test_a_package_named_in_a_stylesheet_or_a_page(self):
+        for path, text in (("src/app.scss", "@import '~bootstrap/scss/bootstrap';\n"),
+                           ("public/index.html", "<script src='node_modules/bootstrap/dist/js/bootstrap.js'></script>\n")):
+            with self.subTest(path):
+                self.assertFalse(self.unused("bootstrap", {"package-lock.json": lock({}), "index.js": "let x = 1;\n", path: text}))
+
+    def test_the_same_project_without_the_name_does_show_it_unused(self):
+        # the control: the cases above are not passing because everything is unknown
+        self.assertTrue(self.unused("left-pad", {"package-lock.json": lock({}), "server.js": "const app = require('express')();\n"}))
+
+    def test_a_peer_dependency_of_an_imported_package_is_reached_through_it(self):
+        # proves: react-dom is nobody's dependency; next names it as a peer and loads it
+        self.files({"package-lock.json": lock({
+            "node_modules/next": {"version": "14.0.0", "peerDependencies": {"react-dom": "^18"}},
+            "node_modules/react-dom": {"version": "18.2.0"}}), "pages/index.js": "import Link from 'next/link';\n"})
+        comps = sbom.parse_package_lock(self.root / "package-lock.json", self.root)
+        dom = next(c for c in comps if c.name == "react-dom")
+        r = self.status(dom, registry.npm_parent_graph(comps))
+        self.assertEqual(r.status, "indirect")
+
+    def test_a_package_installed_under_another_name_is_found_by_that_name(self):
+        # proves: "lodash4": "npm:lodash@4" is required as lodash4, and a dependent names it that way too
+        self.files({"package-lock.json": lock({
+            "node_modules/lodash4": {"name": "lodash", "version": "4.17.20", "bin": {"lo": "cli.js"}},
+            "node_modules/uses": {"version": "1.0.0", "dependencies": {"lodash4": "npm:lodash@4"}}}),
+            "index.js": "const _ = require('lodash4');\n"})
+        comps = sbom.parse_package_lock(self.root / "package-lock.json", self.root)
+        lodash = next(c for c in comps if c.name == "lodash")
+        self.assertEqual(lodash.parents, ["uses"])
+        self.assertEqual(self.status(lodash).status, "imported")
+        idx = reach.scan_imports(self.root)
+        self.assertEqual((idx.aliases["lodash"], idx.commands["lodash"]), (["lodash4"], ["lo"]))
+
+    def test_a_sub_project_without_its_own_lock_proves_nothing_about_commands(self):
+        # proves: the root lock's command names say nothing about web/package.json; `tsc` there is typescript
+        self.files({"package-lock.json": lock({}), "web/package.json": '{"scripts": {"build": "tsc -p ."}}',
+                    "web/index.ts": "export const a = 1;\n"})
+        r = self.status(npm("typescript", "web/package.json"))
+        self.assertEqual(r.status, "unknown")
+        self.assertIn("next to web/package.json", r.detail)
+
+
+class PythonImports(Base):
+    def test_a_submodule_import_counts_for_a_dotted_table_name(self):
+        # proves: protobuf's import name is google.protobuf, and importing below it is importing it
+        for code in ("from google.protobuf.json_format import MessageToDict\n", "import google.protobuf.message\n",
+                     "from google import protobuf\n", "import importlib\nm = importlib.import_module('google.protobuf.text_format')\n",
+                     "cimport google.protobuf.message\nprint 'py2'\n"):
+            with self.subTest(code):
+                self.assertEqual(self.status(comp("protobuf"), code=code).status, "imported")
+        self.assertEqual(self.status(comp("protobuf"), code="import google.cloud.storage\n").status, "not-imported")
+
+    def test_a_parent_whose_installed_version_is_not_the_pinned_one_proves_nothing_for_its_child(self):
+        # proves: the venv holds parentpkg 1.0 (module old_mod), the project pins 2.0 and imports new_mod
+        self.dist("parentpkg", "1.0", top="old_mod")
+        self.dist("childpkg", "3.0")
+        self.files({"app.py": "import new_mod\n"})
+        idx = reach.scan_imports(self.root)
+        idx.pins = {"parentpkg": {"2.0"}, "childpkg": {"3.0"}}
+        r = reach.assess(comp("childpkg", version="3.0"), idx, {"childpkg": {"parentpkg"}})
+        self.assertEqual(r.status, "unknown")
+        idx.pins["parentpkg"] = {"1.0"}       # the control: at the installed version the names are the full list
+        self.assertEqual(reach.assess(comp("childpkg", version="3.0"), idx, {"childpkg": {"parentpkg"}}).status, "not-imported")
+
+    def test_python_files_without_the_py_extension_are_read(self):
+        for path, text in (("bin/fetch", "#!/usr/bin/env python3\nimport requests\n"), ("site.wsgi", "import requests\n"),
+                           ("api/spec/loader.py", "import requests\n")):
+            with self.subTest(path):
+                self.files({path: text})
+                self.assertEqual(self.status(comp("requests")).status, "imported")
+                (self.root / path).unlink()
+        self.files({"bin/notes": "import requests\n"})          # no shebang: not known to be a script, so it proves nothing
+        self.assertEqual(self.status(comp("requests")).status, "unknown")
+
+
+class RunFiles(Base):
+    def test_a_command_in_a_deploy_or_build_file_is_never_unused(self):
+        # proves: the installed metadata is complete and nothing imports the package, and it is still not unused
+        for name in ("uvicorn", "uwsgi", "waitress", "flask", "pyyaml"):
+            self.dist(name, "1.0")
+        (next((self.root / ".venv").rglob("waitress-1.0.dist-info")) / "entry_points.txt").write_text(
+            "[console_scripts]\nwaitress-serve = waitress.runner:run\n")
+        self.assertEqual(self.status(comp("uvicorn")).status, "not-imported")      # the control, before any run file
+        for path, text, name in (
+                ("k8s/deployment.yaml", "command: ['uvicorn', 'main:app']\n", "uvicorn"),
+                ("app.yaml", "entrypoint: uwsgi --ini uwsgi.ini\n", "uwsgi"), ("uwsgi.ini", "[uwsgi]\nmodule = app\n", "uwsgi"),
+                ("fly.toml", "[processes]\napp = 'waitress-serve --port 8080 app:app'\n", "waitress"),
+                ("Makefile", "run:\n\tpython -m flask run\n", "flask"), ("Dockerfile", "RUN pip install PyYAML\n", "pyyaml")):
+            with self.subTest(path):
+                self.files({path: text})
+                self.assertEqual(self.status(comp(name)).status, "unknown")
+                (self.root / path).unlink()
+
+    def test_files_that_list_dependencies_or_run_only_in_ci_do_not_count(self):
+        # proves: a manifest names every package and CI runs tools, so neither says the product uses one
+        self.files({"pyproject.toml": "[project]\ndependencies = ['pytest']\n", ".github/workflows/ci.yml": "run: pytest\n",
+                    "tox.ini": "[testenv]\ncommands = pytest\n", ".pre-commit-config.yaml": "repos: [pytest]\n",
+                    "environment.yml": "dependencies: [pytest]\n", "pnpm-lock.yaml": "pytest: 1\n"})
+        self.assertEqual(self.status(comp("pytest")).status, "not-imported")
+
+
+class HostileFiles(Base):
+    """Project content is untrusted: no file may raise out of the scan, stall it, or prove a package unused."""
+
+    def test_a_notebook_that_is_not_shaped_like_one(self):
+        for i, text in enumerate(('{"cells": 5}', '{"cells": ["x"]}', '{"cells": [{"cell_type": "code", "source": [1, 2]}]}',
+                                  '{"cells": [{"cell_type": "code"}]}', "[]", "[" * 100_000)):
+            with self.subTest(text[:40]):
+                self.files({f"n{i}.ipynb": text + "\nimport requests\n"})
+                reach.scan_imports(self.root)                         # no exception is the first proof
+        self.assertEqual(self.status(comp("requests")).status, "imported")   # and the raw text was still searched
+
+    def test_json_nested_too_deep_to_parse(self):
+        deep = "[" * 100_000
+        self.files({"package-lock.json": '{"packages": ' + deep, "web/package.json": '{"scripts": ' + deep,
+                    "web/package-lock.json": deep, "index.js": "let x = 1;\n"})
+        idx = reach.scan_imports(self.root)
+        self.assertEqual(idx.bin_dirs, set())
+        self.assertEqual(reach.assess(npm("typescript"), idx, {}).status, "unknown")
+
+    def test_python_source_the_parser_gives_up_on(self):
+        self.files({"deep.py": "import requests\nx = " + "(" * 5000 + "1" + ")" * 5000 + "\n", "nul.py": "import flask\n\x00\n"})
+        idx = reach.scan_imports(self.root)
+        self.assertIn("requests", idx.py)
+        self.assertIn("flask", idx.py)
+
+    def test_blank_lines_in_a_file_that_does_not_parse_cost_linear_time(self):
+        # regression: \s in the import-line pattern crossed newlines, and 60,000 blank lines did not finish in a minute
+        self.files({"big.pyx": "cimport numpy\n" + "\n" * 200_000 + "print 'x'\n"})
+        t0 = time.process_time()
+        idx = reach.scan_imports(self.root)
+        self.assertLess(time.process_time() - t0, 10)
+        self.assertIn("numpy", idx.py)
+
+    def test_many_requires_in_one_file_cost_one_pass(self):
+        # regression: every `x = require()` rescanned the whole file
+        self.files({"package-lock.json": lock({}),
+                    "big.js": "".join(f"const v{i} = require('p{i}');\nv{i}.call{i}();\n" for i in range(3000)) + "// pad\n" * 60_000})
+        t0 = time.process_time()
+        idx = reach.scan_imports(self.root)
+        self.assertLess(time.process_time() - t0, 10)
+        self.assertEqual(idx.names["p2999"], {"call2999"})
+
+    def test_many_strings_and_many_verdicts(self):
+        # regression: each verdict searched every string again; 200,000 strings and 100 verdicts did not finish
+        self.files({"data.py": "X = [\n" + "".join(f"  'value-{i}',\n" for i in range(200_000)) + "]\n"})
+        self.dist("acme", "1.0")
+        idx = reach.scan_imports(self.root)
+        t0 = time.process_time()
+        got = {reach.assess(comp(f"acme{i}" if i else "acme"), idx, {}).status for i in range(100)}
+        self.assertLess(time.process_time() - t0, 10)
+        self.assertEqual(got, {"unknown", "not-imported"})       # acme is known and unused; the rest have no known names
+
+    def test_a_record_file_the_csv_reader_refuses(self):
+        self.dist("acme", "1.0")
+        info = next((self.root / ".venv").rglob("acme-1.0.dist-info"))
+        (info / "top_level.txt").unlink()
+        (info / "RECORD").write_text("a" * 140_000 + ",,\n")
+        self.assertEqual(self.status(comp("acme")).status, "unknown")
+
+    def test_a_large_data_file_is_not_read_and_the_verdict_says_so(self):
+        # proves: the size is checked before the read (a 150 MB .json cost its whole size in memory), and the claim
+        # "unused" names what it did not look at
+        self.files({"data/dump.json": " " * (reach.MAX_TEXT + 1), "conf.json": "{}"})
+        opened = []
+        real = type(self.root).read_bytes
+
+        def spy(p):
+            opened.append(p.name)
+            return real(p)
+        with mock.patch.object(type(self.root), "read_bytes", spy):
+            r = self.status(comp("requests"))
+        self.assertEqual((r.status, "dump.json" in opened, "conf.json" in opened), ("not-imported", False, True))
+        self.assertIn("taken as data and not read for being over 2 MB: data/dump.json", r.detail)
+
+
+class VexNotes(unittest.TestCase):
+    def build(self, outcome, steps, reason="why"):
+        c = comp("pytest", version="7.0.0")
+        r = reach.Reach("not-imported", "no import")
+        ch = {"ecosystem": "PyPI", "package": "pytest", "current": "7.0.0", "target": "8.0.0", "remaining": [], "lane": "dev-major"}
+        res = SimpleNamespace(groups=[SimpleNamespace(outcome=outcome, reason=reason, changes=[ch],
+                                                      verification={"steps": [{"name": s, "ok": True} for s in steps]})])
+        return vex.build("proj", [finding(c, r)], res)["statements"][0]
+
+    def test_an_unverified_lane_change_whose_tests_ran_says_so(self):
+        # proves: "unverified" for another cause (a lock the tests do not install from) is not "no test ran"
+        note = self.build("unverified", ["install", "tests"])["status_notes"]
+        self.assertIn("ran and passed with the new version: install, tests", note)
+        self.assertNotIn("No test step ran", note)
+        self.assertNotIn("no test or smoke check", note)     # the first sentence must not deny what the second says
+
+    def test_without_a_test_step_the_note_claims_none(self):
+        self.assertIn("No test step ran", self.build("unverified", ["install"])["status_notes"])
+
+    def test_a_rollback_without_a_reason_does_not_print_empty_brackets(self):
+        st = self.build("rolled-back", [], reason="")
+        self.assertEqual(st["status"], "not_affected")
+        self.assertNotIn("()", st["impact_statement"])
+
+
+if __name__ == "__main__":
+    unittest.main()

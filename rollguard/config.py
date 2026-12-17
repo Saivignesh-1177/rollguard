@@ -46,7 +46,9 @@ DEFAULTS: dict = {
                                   # verify a package.json that is not at the root of a Node project
     "constraints": {},            # package -> extra version specifier the fix must satisfy
     "policy": {
-        "defer_unreachable_major": True,
+        "defer_unreachable_major": True,   # only for a package shown unused; reachability "unknown" is not deferred
+        "dev_major": False,       # plan majors of packages nothing imports (test runners, linters, build tools)
+                                  # as their own risky "dev-major" groups in place of deferring them
         "allow_major": True,
         "co_upgrade": True,       # move the pins a fix depends on, or is blocked by, in the same group
         "co_upgrade_max": 4,      # most pins one such group may move, the fixed package included

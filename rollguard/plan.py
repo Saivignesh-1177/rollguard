@@ -54,6 +54,7 @@ class Change:
                                    # arg: edit the default of the Dockerfile ARG a FROM line takes its tag from
     also: list[dict] = field(default_factory=list)   # other {"source", "line"} pinning the same version
     arg: str = ""                  # mode "arg": the new "NAME=value"; `spec` holds the old one
+    lane: str = ""                 # "dev-major": a major upgrade of a package nothing imports, planned on request
 
 
 @dataclass
@@ -61,7 +62,7 @@ class Group:
     id: str
     title: str
     risk: str                      # low | risky
-    kind: str                      # deps | base-image
+    kind: str                      # deps | base-image | dev-major (opt-in lane, see DEV_MAJOR)
     changes: list[Change]
     fallback: "Group | None" = None
     diff: str = ""
@@ -83,6 +84,14 @@ class Plan:
 
     def to_dict(self) -> dict:
         return {"groups": [g.to_dict() for g in self.groups], "deferred": self.deferred, "notes": self.notes}
+
+
+DEV_MAJOR = ("dev-major lane: the import scan found no path from the application's code to this package, which is "
+             "what linters, test runners and build tools look like, so a major upgrade cannot break an application "
+             "import. It is still a major upgrade: it is planned only on request (policy.dev_major or --dev-major), "
+             "in its own risky group, and only where the project's tests can judge it. It is kept when every "
+             "verification step that runs passes with it (the install when that is on, then the tests); a failure "
+             "rolls it back like any other group, and if no test step runs it is reported as applied, unverified")
 
 
 # ------------------------------------------------------------------ version selection
@@ -465,6 +474,9 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             specs.append(decl["spec"])
             notes_c.append(f"{decl['source']}:{decl['line']} declares {name}{decl['spec']}, and {source} is generated from it")
         pick = choose_target(eco, name, ver, recs, published, specs)
+        # "unknown" counts as reachable, on purpose: only a package shown to be unused ("not-imported") is deferred
+        # or sent to the dev-major lane. One whose use could not be established (unknown import names, a plugin, a
+        # driver behind a URL) is planned like an imported one, and its VEX statement is `affected`.
         reachable = any(f.reach["status"] != "not-imported" for f in fs)
         if not pick["full"] and not pick["fallback"]:
             why = "no released version clears these advisories within the constraints" \
@@ -515,11 +527,22 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
             if ch.bump == "major":
                 if not cfg["policy"].get("allow_major", True):
                     target = None
+                elif not reachable and cfg["policy"].get("dev_major", False) and verified_by(
+                        Group(id="", title="", risk="risky", kind="dev-major", changes=[ch]), cfg, root) == "tests":
+                    # the lane rests on the tests judging the upgrade, so it takes only what apply can test
+                    ch.lane = "dev-major"
+                    ch.reason += "; major upgrade of a package nothing imports, tried in the opt-in dev-major lane"
                 elif not reachable and cfg["policy"].get("defer_unreachable_major", True):
                     plan.deferred.append({"package": name, "version": ver, "findings": ids, "source": source,
                                           "reason": f"fix needs a major upgrade to {pick['full']} and the import scan found no "
-                                                    f"path to the package; deferred by policy (see VEX not_affected)"})
+                                                    f"path to the package; " + (
+                                              f"the dev-major lane is on, but nothing in apply tests {source}, so the "
+                                              f"upgrade stays deferred (see VEX not_affected)"
+                                              if cfg["policy"].get("dev_major", False) else
+                                              "deferred by policy (see VEX not_affected)")})
                     continue
+                elif all(f.reach["status"] == "unknown" for f in fs):
+                    ch.reason += "; a major upgrade, planned because the import scan could not show the package unused"
                 fb = mk(pick["fallback"], f"best fix inside the {ver.split('.')[0]}.x line, used if the major upgrade fails") \
                     if pick["fallback"] else None
                 risky.append((ch, fb, top))
@@ -680,7 +703,10 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
                                  + (" (release line change)" if ch.bump == "major" else ""),
                                  risk="risky" if ch.bump == "major" else "low", kind="base-image", changes=[ch],
                                  score=top))
-    for members, why in couple_risky(risky, fetcher):
+    sets = couple_risky(risky, fetcher)
+    # the dev-major lane goes last, so changes to what the application imports are settled before the tooling moves
+    sets = [x for x in sets if not all(m[0].lane for m in x[0])] + [x for x in sets if all(m[0].lane for m in x[0])]
+    for members, why in sets:
         n += 1
         chs = [m[0] for m in members]
         fbs = [m[1] for m in members if m[1]]
@@ -691,6 +717,8 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         if fbs:
             g.fallback = Group(id=f"G{n}b", title="fallback " + " + ".join(
                 f"{c.package} {c.current} -> {c.target}" for c in fbs), risk="low", kind="deps", changes=fbs, score=top)
+        if all(c.lane == "dev-major" for c in chs):
+            g.kind, g.title = "dev-major", "dev-major " + g.title[len("major "):]
         plan.groups.append(g)
     for g in plan.groups:
         g.diff = unified_diff(root, render(root, g.changes))
@@ -852,16 +880,21 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
             defer(f"a pin that has to move with it could not be edited in place ({why})")
             continue
         if any(ch.bump == "major" for ch in chs):
-            stop = "policy.allow_major is false" if not policy.get("allow_major", True) else \
-                "the import scan found no path to the package; deferred by policy (see VEX not_affected)" \
-                if not it["reachable"] and policy.get("defer_unreachable_major", True) and not policy.get("dev_major") \
-                else ""
+            # the lane rests on the tests judging the upgrade, here as for a single major: only a set apply can test
+            testable = verified_by(Group(id="", title="", risk="risky", kind="deps", changes=chs), cfg, root) == "tests"
+            stop = ""
+            if not policy.get("allow_major", True):
+                stop = "policy.allow_major is false"
+            elif not it["reachable"] and policy.get("defer_unreachable_major", True) and not (policy.get("dev_major") and testable):
+                stop = "the import scan found no path to the package; " + (
+                    "the dev-major lane is on, but nothing in apply tests this set, so it stays deferred (see VEX not_affected)"
+                    if policy.get("dev_major") else "deferred by policy (see VEX not_affected)")
             if stop:
                 defer("it needs a major upgrade (" + ", ".join(f"{c.package} {c.current} -> {c.target}" for c in chs
                                                                if c.bump == "major") + f" because {why}) and {stop}")
                 continue
-            if not it["reachable"] and policy.get("dev_major") and "lane" in Change.__dataclass_fields__:
-                for ch in chs:      # with the dev-major lane present and on, its majors are labelled as such
+            if not it["reachable"] and policy.get("dev_major") and testable:
+                for ch in chs:      # with the dev-major lane present and on, its majors are labeled as such
                     fs = [f for f in scan.findings if normalize_pypi(f.package) == normalize_pypi(ch.package)]
                     # only a major the import scan saw as not imported; a companion without findings has no scan result
                     if ch.bump == "major" and fs and all(f.reach["status"] == "not-imported" for f in fs):
@@ -1053,6 +1086,8 @@ def plan_text(plan: Plan) -> str:
                 out.append(f"   fallback if it fails: {c.package} {c.current} -> {c.target} ({c.bump}); clears {len(c.clears)}, leaves {len(c.remaining)}")
         if unverified_note(g):
             out.append(f"   verification: {unverified_note(g)}")
+        if g.kind == "dev-major":
+            out.append(f"   {DEV_MAJOR}")
         out.append(g.diff.rstrip() or "   (no textual diff)")
         out.append("")
     for d in plan.deferred:

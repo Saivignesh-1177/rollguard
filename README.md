@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 241 tests` ... `OK` | 8 s |
+| `python -m unittest discover -s tests` (rerun 2026-12-17, Python 3.13.2) | `Ran 348 tests` ... `OK` | 372 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -310,6 +310,147 @@ python -m rollguard db PyPI npm --osv-db ~/.osv                 # downloads <ECO
 python -m rollguard scan . --offline --osv-db ~/.osv            # no network at all
 python -m rollguard plan examples/flask-app --offline --cache tests/fixtures/cache   # replay recorded data
 ```
+
+### The dev-major lane (opt in)
+
+By default a fix that needs a major upgrade of a package the import scan
+found no path to is deferred by policy, and the OpenVEX file marks the
+advisory `not_affected` (`vulnerable_code_not_in_execute_path`). The packages
+this fits are test runners and build tools: virtualenv, pytest, pip.
+
+How often that verdict comes up depends on what the scan can read. In the
+field trial of 2026-12-17 (20 open source projects, 508 advisories, workflow
+run 50072337834, commit 0d7696f) 160 advisories were in packages the code
+reaches, 348 came out `unknown` and none came out not imported, so this
+policy deferred nothing. Of the 348, 256 are in packages that a string or a
+run file names, or that such a package pulls in; 250 of the 348 are in one
+project, whose npm build tools bring in a large tree. The other 92 are in
+packages whose import names were not known, because the trial scans a fresh
+checkout with nothing installed. Scan a project with its virtual environment
+in place and those can get a verdict.
+
+`rollguard apply . --dev-major`, or `"policy": {"dev_major": true}` in
+rollguard.json, plans each of those majors in place of deferring it, as its
+own risky group of kind `dev-major`, after every other group:
+
+- Why it is reasonable to try: no application code imports the package, so
+  the upgrade cannot break an application import. A test runner is
+  exercised by the test run itself; a linter or formatter the tests never
+  call is not, so its upgrade passes untested.
+- Why it is still off by default: it is a major upgrade, and "nothing
+  imports it" is an import level check, not a call graph. The table below
+  lists the ways a package can run with no import that Rollguard looks for.
+  What it can still miss follows the table.
+- What protects you: the group is verified like any other. Install, tests,
+  smoke check and behaviour probe run with the new version; a failure rolls
+  it back and the same-major fallback, when there is one, is tried.
+- What the lane will not take: a major that apply cannot test (a
+  `package.json` in a sub-project with no test command). It stays deferred,
+  and the reason says so. If no test step runs at apply time, the group is
+  reported as applied, unverified.
+
+The plan and the report print that reasoning with the group. In the OpenVEX
+file a kept dev-major upgrade is `fixed` with a `status_notes` line naming
+the lane and the verification steps that ran and passed (with
+`"install": false` it names the tests and not the install); one that was
+rolled back stays `not_affected` and its impact statement says the upgrade
+was tried and why it was undone. An imported package never enters the lane:
+its majors are planned as risky groups as before. The lane does not depend
+on `defer_unreachable_major`: with that set to false and `dev_major` on,
+these majors are still labeled, planned last and reported as lane groups.
+
+"Nothing imports it" is only claimed when the import names are known, never
+guessed from the distribution name (djangorestframework is imported as
+`rest_framework`, PyYAML as `yaml`, Pillow as `PIL`). The names come from the
+installed metadata (`top_level.txt`, else the paths in `RECORD`) in the
+project's `.venv` or `venv`, then from a short table of well-known names.
+The interpreter running Rollguard is asked only when it lives inside the
+project; any other interpreter holds other versions, whose module names are
+not the project's. Installed names count as the full list only when the
+installed version is the pinned one. When nothing knows a package, or any
+first-party file imports by a computed name (`importlib.import_module(name)`,
+`map(__import__, names)`, Django's `import_string(path)`, `require(name)`),
+reachability is `unknown`: the report
+says import use could not be established, the major does not enter the lane,
+and the VEX file does not mark the advisory `not_affected`.
+
+A package can also run with no import of its name. Each case below gives
+`unknown`, not `not_affected`:
+
+| how it is loaded | example | what Rollguard reads |
+|---|---|---|
+| a command or a setting in a file that is not source | `uvicorn` in a Kubernetes manifest, `flask run` in `Dockerfile.prod`, a preset in `.babelrc`, a builder in `angular.json` | every text file in the project except the ones listed below the table. A kind of file Rollguard does not know counts too. |
+| an import a compiler or bundler adds | Babel writes `require("@babel/runtime/...")`, TypeScript with `importHelpers` writes `tslib`, the JSX transform writes `react/jsx-runtime`, Parcel puts `crypto-browserify` in place of `crypto` | a fixed list of those packages, `COMPILER_IMPORTS` in [rollguard/reach.py](rollguard/reach.py): the source never shows the import, so one of them is never shown unused |
+| a driver behind a URL scheme or a backend path | `ENGINE: django.db.backends.postgresql`, `create_engine(os.environ["DATABASE_URL"])` load psycopg2; Sequelize loads `pg` | a fixed list of database, cache and broker drivers for PyPI and npm. The URL often exists only at run time, so a listed driver is never shown unused. |
+| a plugin behind an entry point | pytest loads every `pytest11` plugin by name | `entry_points.txt` of installed distributions; any group other than `console_scripts`, `gui_scripts` or one named after the distribution itself |
+| an npm plugin behind a short name | `extends: "airbnb"` loads eslint-config-airbnb; karma loads every `karma-*` it finds | the package's own name: one with `preset`, `plugin`, `config`, `loader`, `transform` or `reporter` as a word in it is never shown unused |
+| a command named unlike its package | `"build": "tsc"` runs typescript; `py.test` runs pytest; `aws` runs awscli | `bin` in `package-lock.json` (version 2 and 3); in installed metadata, `console_scripts` and the script files `RECORD` lists. A `package.json` with no such lock next to it (a version 1 lock, a sub-project locked elsewhere) has no known commands, so nothing declared there is shown unused. |
+| an npm package named in the source | `client: 'acme-db'`, `res.render('index.ejs')`, `@import '~bootstrap/...'` | every name in JavaScript and TypeScript source, style sheets and templates, in a string or not |
+| an npm peer dependency | `react-dom`, which `next` loads and no package depends on | `peerDependencies` in the lock count as edges of the dependency graph |
+| an npm package installed under another name | `"lodash4": "npm:lodash@4"`, required as `lodash4` | the `name` of each lock entry against the folder it is installed in |
+| a package only one of those depends on | what psycopg, a plugin or `tsc` pulls in | the dependency graph |
+
+Files the scan does not search for names (the exact patterns are `NOT_RUN_RE`,
+`NOT_RUN_DIRS`, `SECRET_RE`, `SECRET_DIRS` and `LOGIN_DIRS` in
+[rollguard/reach.py](rollguard/reach.py)):
+
+- Lists of dependencies, where every package is named whether used or not:
+  `.lock`, `.lockb`, `.lock.yaml`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`,
+  `npm-shrinkwrap.json`, `.txt`, requirements files such as `base.in`, conda
+  environments, `setup.cfg`, `poetry.toml`, `uv.toml`, `Cargo.toml`, SBOMs
+  (`bom.json`, `bom.xml`, `.cdx.json`, `.spdx.json`), and the dependency tables of
+  `pyproject.toml`, `Pipfile` and `package.json`. The scripts, tasks and tool
+  settings next to those tables in `package.json`, and the scripts and tasks
+  in the other two, are searched. `package-lock.json` is read for command
+  names and aliases only.
+- Rollguard's own files: `rollguard.json`, `evidence.json`, `.openvex.json`.
+- Prose, translations and patches: `.md`, `.rst`, `.adoc`, `.po`, `.pot`,
+  `.patch`, `.diff`, and `README`, `CHANGELOG`, `LICENSE` and the like with no
+  extension.
+- Tests, CI and developer tooling, because what they run is not the product:
+  `.github/`, `.circleci/`, `.gitlab/`, `.devcontainer/`, `.vscode/`,
+  `.idea/`, `.gitlab-ci.yml`, `.travis.yml`, `azure-pipelines.yml`,
+  `bitbucket-pipelines.yml`, `tox.ini`, `pytest.ini`, `mypy.ini`,
+  `.pre-commit-config.yaml`, `.readthedocs.yaml`, `mkdocs.yml`, `codecov.yml`,
+  `dependabot.yml`, `renovate.json`, `.coveragerc`, `.gitignore`,
+  `.gitattributes`. Python and JavaScript source in those folders is read.
+- Files that may hold secrets, which are never opened: `.env`, `prod.env`,
+  `.env.local`, `.env-prod`, `.envrc`, `.npmrc`, `.yarnrc`, `.yarnrc.yml`,
+  `.pypirc`, `pip.conf`, `pip.ini`, `.netrc`, `_netrc`, `.git-credentials`, `.pgpass`, `.htpasswd`,
+  `.dockercfg`, `.vault-pass`, `credentials.json`, `secrets.yaml`, `.tfvars`,
+  `.tfstate`, `service-account.json`, `id_rsa`, `.pem`, `.key`, `.ppk`, `.p12`, `.pfx`, `.jks`,
+  `.keystore`, `.kdbx`, `.keytab`, `.bak` copies of these, `.ssh/`, `.gnupg/`,
+  and the `config` file of `.aws`, `.kube` and `.docker`. A verdict that
+  nothing uses a package gives their number and names the first one.
+- Files over 2 MB that are not source. The verdict gives their number and
+  names the first one.
+- `node_modules`, virtual environments, `dist` and `build`.
+
+A file or directory that cannot be read makes every unimported package
+`unknown`, and the verdict names it. So does a link that leads out of the
+project or to one of the places listed above: it is not followed. The scan reads the directory it is given and
+nothing above it, so when a compose file or a Procfile in a parent folder
+starts the service, scan from that folder. `setup.py` and `noxfile.py` are source: a
+package named in a string there counts as named. An import of a submodule
+counts for the package (`google.protobuf.json_format` is protobuf).
+
+The limit to know: a library can load a Python package for an optional
+feature while nothing in the project names it. Django's `ImageField` loads
+Pillow, FastAPI's form parsing loads python-multipart, `pandas.read_excel`
+loads openpyxl. A compiler or bundler plugin outside the list in the table can
+add an import of its own in the same way. Read a `not_affected` statement for a direct dependency as
+"nothing imports or names it", which is what its impact statement says. A
+name set only in one of the files left out above is the other case to check
+by hand.
+
+A `not-imported` verdict lists the names that were searched for, so the
+claim behind a `not_affected` statement can be checked by hand.
+
+`unknown` counts as reachable when planning. Only a package shown to be
+unused is deferred or sent to the dev-major lane; a major upgrade of a
+package whose use could not be established is planned as an ordinary risky
+group, verified and rolled back like any other, and its reason says why it
+was not deferred.
 
 ### Scan scope
 
@@ -717,7 +858,7 @@ uv` and a larger `retries` budget; `trials/candidates.yml` documents each.
 python -m unittest -v
 ```
 
-241 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+No network needed (the count is in the rerun table above, with its date): version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses

@@ -6,7 +6,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from . import __version__, sbom, vex
+from . import __version__, plan as planmod, sbom, vex
 from .prioritize import reconcile
 
 BASELINE_TAIL = 1500   # characters of a failed baseline step's output shown in report.md
@@ -131,6 +131,10 @@ def markdown(ev: dict) -> str:
                     "rolled-back": "ROLLED BACK"}.get(g["outcome"], g["outcome"])
             L.append(f"### {g['group']} [{g['risk']}] {g['title']}: {mark}")
             L.append("")
+            # only for a group made of lane changes: in a mixed group the note would speak for imported packages
+            # too, and each lane change already says so in its own reason
+            if g["changes"] and all(c.get("lane") == "dev-major" for c in g["changes"]):
+                L.append(f"- {planmod.DEV_MAJOR}.")
             for c in g["changes"]:
                 L.append(f"- {c['package']} {c['current']} -> {c['target']} ({c['bump']}): clears {len(c['clears'])}, "
                          f"leaves {len(c['remaining'])}. {c['reason']}.")
@@ -168,6 +172,8 @@ def markdown(ev: dict) -> str:
         L += ["## Planned changes (not applied)", ""]
         for g in ev["plan"]["groups"]:
             L.append(f"### {g['group'] if 'group' in g else g['id']} [{g['risk']}] {g['title']}")
+            if g.get("kind") == "dev-major":
+                L += ["", f"{planmod.DEV_MAJOR}."]
             if g.get("verified_by", "tests") != "tests":
                 L += ["", "Verification: " + ("container smoke check only; without it this group is reported as "
                                               "applied, unverified." if g["verified_by"] == "smoke" else
@@ -180,6 +186,11 @@ def markdown(ev: dict) -> str:
         for d in ev["plan"]["deferred"]:
             L.append(f"| {d['package']} | {d['version']} | {len(d['findings'])} | {_md_escape(d['reason'])} |")
         L.append("")
+        held = sum(1 for d in ev["plan"]["deferred"] if "deferred by policy" in d["reason"])
+        if held:
+            L += [f"{held} of these are major upgrades of packages the import scan found no path to, deferred by "
+                  "policy. `--dev-major` (or `policy.dev_major` in rollguard.json) plans each as its own risky "
+                  "group: the project's tests run with it and a failure rolls it back.", ""]
     if ev.get("residual_findings") is not None:
         L += ["## Still open after remediation", ""]
         if not ev["residual_findings"]:
