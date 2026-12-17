@@ -556,6 +556,17 @@ on with their own outcome.
 `test_command`, Rollguard runs `python -m unittest discover` for Python and
 `npm test` for Node.
 
+The file comes with the repository being scanned, so every value is checked
+before it is used. A file that is not UTF-8 JSON, is larger than 1 MB or is
+nested too deeply, and a setting of the wrong type or out of range, stop the
+run with one line that names the setting, and exit code 2:
+
+```
+rollguard: error: rollguard.json: policy.allow_major must be true or false, not "no"
+```
+
+`null` means the default. A `--config` path that does not exist is an error.
+
 ### Co-upgrades: when another pin blocks the fix
 
 Two things stop a single pin from moving. Another pinned package requires
