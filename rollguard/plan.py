@@ -934,7 +934,7 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
         why = "; ".join(dict.fromkeys(m.why for m in others.values() if m.why))
         # `together` is not transitive: a base file can be installed with a dev file and with a docs file that are
         # never installed with each other. One group editing both can pass no single install, so it is not built.
-        files = sorted({ch.source for ch in chs})
+        files = sorted({src for ch in chs for src in [ch.source, *(x["source"] for x in ch.also)]})
         apart = next(((a, b) for i, a in enumerate(files) for b in files[i + 1:] if not together(a, b)), None)
         if apart:
             split = (f"the pins that have to move sit in {apart[0]} and {apart[1]}, which pin a package differently "

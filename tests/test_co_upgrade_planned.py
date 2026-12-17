@@ -125,5 +125,30 @@ class SamePinInTwoFiles(Case):
                          [("requirements-dev.txt", [{"source": "requirements.txt", "line": 2}])])
 
 
+
+class FoldedSitesAreClaimed(Case):
+    def test_a_later_set_does_not_edit_a_pin_an_earlier_set_moves_as_a_folded_site(self):
+        # regression for b81fab4: a pin folded into a change as an extra file was not claimed, so a later set
+        # edited the same line a second time
+        world = World(
+            versions={"apkg": ["1.0", "1.1", "1.2"], "dkit": ["1.0", "2.0"], "lpkg": ["1.0", "1.1"],
+                      "xpkg": ["1.0", "2.0"]},
+            requires={("apkg", "1.1"): {"dkit": ">=2.0"}, ("apkg", "1.2"): {"dkit": ">=2.0"},
+                      ("lpkg", "1.1"): {"apkg": ">=1.2"}},
+            advisories=[("apkg", "1.1"), ("lpkg", "1.1")])
+        # a and b are installed together, b and c too, a and c not (xpkg differs): apkg in b is folded into a's change
+        p = self.plan(world, {"requirements-a.txt": "apkg==1.0\ndkit==1.0\nxpkg==1.0\n",
+                              "requirements-b.txt": "apkg==1.0\n",
+                              "requirements-c.txt": "lpkg==1.0\nxpkg==2.0\n",
+                              "app.py": "import apkg, dkit, lpkg, xpkg\n"})
+        edits = [(s, c.package) for g in p.groups for c in g.changes
+                 for s in [c.source, *(x["source"] for x in c.also)]]
+        self.assertEqual(len(edits), len(set(edits)), edits)   # no pin is edited by two groups
+        [cg] = [g for g in p.groups if g.coupled]
+        self.assertEqual(cg.changes[0].also, [{"source": "requirements-b.txt", "line": 1}])
+        self.assertNotIn(("requirements-b.txt", "apkg", "1.2"),
+                         [(c.source, c.package, c.target) for g in p.groups for c in g.changes])
+
+
 if __name__ == "__main__":
     unittest.main()
