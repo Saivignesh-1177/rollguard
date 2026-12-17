@@ -67,6 +67,7 @@ class Group:
     diff: str = ""
     score: int = 0
     verified_by: str = "tests"     # tests | smoke | none: what in apply can exercise this change (see unverified_note)
+    coupled: bool = False          # the changes only work together: applied, verified and rolled back as one unit
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -632,7 +633,7 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         top = max(m[2] for m in members)
         title = "major upgrade " + " + ".join(f"{c.package} {c.current} -> {c.target}" for c in chs)
         g = Group(id=f"G{n}", title=title + (f" (coupled: {why})" if why else ""), risk="risky", kind="deps",
-                  changes=chs, score=top)
+                  changes=chs, score=top, coupled=bool(why))
         if fbs:
             g.fallback = Group(id=f"G{n}b", title="fallback " + " + ".join(
                 f"{c.package} {c.current} -> {c.target}" for c in fbs), risk="low", kind="deps", changes=fbs, score=top)
@@ -661,7 +662,10 @@ def verified_by(g: Group, cfg: dict, root: Path) -> str:
             on = smoke.get("enabled", "auto") is not False and ch.source == smoke.get("dockerfile", "Dockerfile")
             worst = "smoke" if on and worst != "none" else "none"
         elif ch.ecosystem == "npm" and (Path(ch.source).parent != Path(".") or any(root.glob("requirements*.txt"))):
-            worst = "none"
+            d = Path(ch.source).parent.as_posix()
+            subs = cfg.get("subprojects") or {}
+            if not (subs.get(d) or subs.get(d + "/") or {}).get("test_command"):
+                worst = "none"
     return worst
 
 
@@ -683,26 +687,47 @@ def unverified_note(g: Group) -> str:
         return ("checked only by the container smoke check; if that does not run (no docker, --no-docker), "
                 "the group is reported as applied, unverified")
     if g.verified_by == "none":
+        if any(c.ecosystem == "npm" for c in g.changes):
+            return ("npm regenerates the sub-project's package-lock.json, but no test command is configured for it "
+                    '("subprojects" in rollguard.json), so the group will be reported as applied, unverified')
         return "nothing in apply exercises this file, so the group will be reported as applied, unverified"
     return ""
 
 
-def build_override_group(scan: ScanResult, fetcher: Fetcher, gid: str) -> Group | None:
+def build_override_groups(scan: ScanResult, fetcher: Fetcher, first: int) -> list[Group]:
+    """One override group per package-lock.json that still has vulnerable transitive packages.
+
+    Each npm project in the tree (the root, a frontend below a Python project) has its own
+    package.json and lock, so its overrides are planned, applied, verified and rolled back on their
+    own. Groups are numbered from `first` in the order of the lock file paths.
+    """
+    locks = sorted({f.source for f in scan.findings if f.ecosystem == "npm" and not f.direct})
+    out: list[Group] = []
+    for lock in locks:
+        g = build_override_group(scan, fetcher, f"G{first + len(out)}", source=lock)
+        if g:
+            out.append(g)
+    return out
+
+
+def build_override_group(scan: ScanResult, fetcher: Fetcher, gid: str, source: str | None = None) -> Group | None:
     """Second pass for npm: transitive packages still vulnerable after the direct bumps.
 
     Adds an npm "overrides" entry (npm 8.3+) with the lowest clean version in
     the same major line as every installed copy. Overrides can step outside a
     parent's declared range, so the group is marked risky and verified like
-    any other.
+    any other. With `source`, only the packages of that lock file are looked at.
     """
-    direct = {c.name for c in scan.components if c.ecosystem == "npm" and c.direct}
+    mine = (lambda x: x.source == source) if source else (lambda x: True)
+    direct = {c.name for c in scan.components if c.ecosystem == "npm" and c.direct and mine(c)}
     by_pkg: dict[str, list] = {}
     for f in scan.findings:
-        if f.ecosystem == "npm" and not f.direct and f.package not in direct:
+        if f.ecosystem == "npm" and not f.direct and f.package not in direct and mine(f):
             by_pkg.setdefault(f.package, []).append(f)
     changes = []
     for name, fs in sorted(by_pkg.items()):
-        installed = sorted({c.version for c in scan.components if c.ecosystem == "npm" and c.name == name and c.version},
+        installed = sorted({c.version for c in scan.components
+                            if c.ecosystem == "npm" and c.name == name and c.version and mine(c)},
                            key=versions.sort_key("npm"))
         if not installed:
             continue
@@ -723,7 +748,8 @@ def build_override_group(scan: ScanResult, fetcher: Fetcher, gid: str) -> Group 
                               reason="transitive package still vulnerable after direct upgrades; npm override to the lowest clean version in the same major line"))
     if not changes:
         return None
-    g = Group(id=gid, title="npm overrides for transitive packages: " + ", ".join(f"{c.package}@{c.target}" for c in changes),
+    where = f" in {(Path(source).parent / 'package.json').as_posix()}" if source and Path(source).parent != Path(".") else ""
+    g = Group(id=gid, title=f"npm overrides for transitive packages{where}: " + ", ".join(f"{c.package}@{c.target}" for c in changes),
               risk="risky", kind="deps", changes=changes, score=max(f.score for fs in by_pkg.values() for f in fs))
     g.verified_by = verified_by(g, scan.config, Path(scan.root))
     return g
@@ -806,7 +832,8 @@ def load_plan(d: dict) -> Plan:
             return None
         return Group(id=x["id"], title=x["title"], risk=x["risk"], kind=x["kind"],
                      changes=[Change(**c) for c in x["changes"]], fallback=g(x.get("fallback")), diff=x.get("diff", ""),
-                     score=x.get("score", 0), verified_by=x.get("verified_by", "tests"))
+                     score=x.get("score", 0), verified_by=x.get("verified_by", "tests"),
+                     coupled=x.get("coupled", False))
     return Plan(groups=[g(x) for x in d["groups"]], deferred=d.get("deferred", []), notes=d.get("notes", []))
 
 
