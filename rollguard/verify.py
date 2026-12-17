@@ -317,13 +317,18 @@ class Verifier:
             argv = sub.get("test_command")
             if not argv:
                 continue
+            if not isinstance(argv, list):
+                steps.append(StepResult("subtests", False, 0.0, f"{d}: subprojects test_command must be a list of "
+                                        f"arguments, such as [\"npm\", \"test\"], not {argv!r}"))
+                return steps
             if sub.get("install", True):
                 r = _run("subinstall", [self.npm, "ci", *quiet], where, 900, env=env)
                 r.detail = f"{d}: {r.detail}"
                 steps.append(r)
                 if not r.ok:
                     return steps
-            r = _run("subtests", self._expand([str(a) for a in argv]), where, self.test_timeout)
+            with self._activated():
+                r = _run("subtests", self._expand([str(a) for a in argv]), where, self.test_timeout)
             r.detail = f"{d}: {r.detail}"
             steps.append(r)
             if not r.ok:

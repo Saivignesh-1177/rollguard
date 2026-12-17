@@ -457,7 +457,7 @@ project is a sub-project: a frontend below a Python backend, a second package
 in a Node repository. Each one is planned on its own (direct bumps per lock,
 and one `overrides` group per lock for transitive packages), and when a group
 edits its `package.json` apply now does what was missing in the field trial,
-where 243 advisories stayed open because the lock was never regenerated:
+where a frontend's advisories stayed open because its lock was never regenerated:
 
 1. `npm install --package-lock-only --ignore-scripts --no-audit --no-fund`
    runs in the sub-project directory. It rewrites the lock from the edited
@@ -488,8 +488,8 @@ The default scan scope still applies: a sub-project under `examples/`,
 the headline number is not mistaken for the whole tree, a scan now counts the
 advisories in the directories it left out (inventory and OSV matching only,
 nothing is scored or planned) and the report's "Scan scope" section shows
-them per directory: "These directories hold 243 advisories that the headline
-number of 37 findings does not include". `"scan": {"count_excluded": false}`
+them per directory: "These directories hold N advisories that the headline
+number of M findings does not include". `"scan": {"count_excluded": false}`
 skips that count.
 
 ## Use it in CI
