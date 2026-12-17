@@ -204,8 +204,9 @@ The rescan showed qs, body-parser and path-to-regexp still vulnerable under
 the new express, so the second pass added npm `overrides` (G3) and that passed
 too. The 2 left are `send` 0.18.0 and `cookie` 0.6.0, whose fixes are 0.x
 minor bumps, which SemVer treats as breaking, so Rollguard leaves them for a
-person. The top finding, lodash CVE-2021-23337, scored 89/100 (P1) on an EPSS
-of 20.6% plus a direct import in `app.js`.
+person. The top finding, lodash CVE-2021-23337, scored 89/100 (P1) on a
+FIRST EPSS of 20.6% (score date 2026-12-07) plus a direct import in
+`app.js`.
 
 **docker-base.** `alpine:3.14.0` to `alpine:3.14.10`; the image was built and
 `GET /health` answered 200 before and after; the rescan of the new image
@@ -218,7 +219,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest discover -s tests` (Python 3.13.2) | `Ran 331 tests` ... `OK` | 359 s |
+| `python -m unittest discover -s tests` (Python 3.13.2) | `Ran 376 tests` ... `OK` | 234 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 3.8 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, G3 risky pyjwt major | 2.8 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 3, applied unverified 0, rolled back 1, fixed 25, remaining 8` | 319 s wall, of which apply 299.6 s |
@@ -614,6 +615,19 @@ dry run inside the project's virtual environment (`pip install --dry-run -r
 <file>`, nothing installed); a refusal rolls the group back with pip's
 message, any other dry run failure is recorded as inconclusive and install
 and the tests decide.
+
+A pin with its own planned upgrade is checked at the version the plan moves
+it to, not only at the one it has today. If B's own fix (1.5) requires `A<2`
+while A is being fixed at 2.1, the two are not put in one install: B moves on
+to its first release that accepts A 2.1, in the same coupled group, and B 1.5
+stays as the fallback. If no such release exists, both changes stay planned
+and each says `expect a conflict at install`, with the constraint. This is
+one extra check per fix, not repeated: a chain of such clashes is still left
+to the installer.
+
+A fallback can hold fixes that do not depend on each other (the same-major
+step of the lead, a companion's own fix). When a fallback fails it is split
+like any other failed group, so the member that passes alone is kept.
 
 When there is no solution the fix is deferred with the exact constraint:
 `co-upgrade not possible: B 1.0 requires A<2 and no newer B release accepts

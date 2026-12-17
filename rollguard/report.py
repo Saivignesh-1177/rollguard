@@ -99,9 +99,9 @@ def markdown(ev: dict) -> str:
     if s.get("aborted"):
         L += ["", f"**Apply aborted:** {s['aborted']}"]
 
-    L += ["", "## Findings", "", "| pri | score | advisory | package | version | reach | KEV | EPSS |", "|---|---|---|---|---|---|---|---|"]
+    L += ["", "## Findings", "", "| pri | score | advisory | package | version | reach | KEV | FIRST EPSS (score date) |", "|---|---|---|---|---|---|---|---|"]
     for f in ev["findings"]:
-        ep = f"{f['epss']['epss']:.4f}" if f.get("epss") else "n/a"
+        ep = f"{f['epss']['epss']:.4f} ({f['epss'].get('date') or 'date not recorded'})" if f.get("epss") else "n/a"
         L.append(f"| {f['priority']} | {f['score']} | {f['id']} | {f['package']} | {f['version']} | {f['reach']['status']} | "
                  f"{'yes' if f['kev'] else 'no'} | {ep} |")
     L += ["", "<details><summary>Why each finding scored what it did</summary>", ""]
