@@ -467,7 +467,7 @@ inside the major line of every installed copy, because the packages that pull
 it in were written for that line. That leaves a package open when its only
 clean version is in the next major (js-yaml 3, postcss 7, cross-spawn 6), or
 when copies from two major lines are installed and one override has to serve
-both. In the field trial that was about 110 advisories in one frontend.
+both.
 
 `rollguard apply . --transitive-major`, or `"policy": {"transitive_major":
 true}` in rollguard.json, plans those as well: one risky group of kind
@@ -888,15 +888,16 @@ The report breaks the fix rate down by what happened to each advisory: fixed
 (and how many of those came from groups applied without a test exercising
 them), rolled back with the package that failed, deferred by policy, blocked
 by other pins, transitive dependency (a package another one pulls in, whose
-clean version is a major jump the overrides pass only makes in the
-transitive-major lane), unsupported ecosystem, no fixed version, partial fix, and
-separately the advisories in example and vendored folders the scan left out.
+clean version is a major jump that only the transitive-major lane makes),
+unsupported ecosystem, no fixed version, partial fix, and separately the
+advisories in example and vendored folders the scan left out.
 Every advisory found is in exactly one category. `python trials/report.py
 render <artifacts> --previous <an earlier RESULTS.md>` adds a before and
 after table against a saved run. A candidate can opt in to what is off by
 default: `include` (directories outside the default scan scope, for example
-an example app with its own `package-lock.json`), `dev_major: true`, `transitive_major: true`, `tools:
-uv` and a larger `retries` budget; `trials/candidates.yml` documents each.
+an example app with its own `package-lock.json`), `dev_major: true`,
+`transitive_major: true`, `tools: uv` and a larger `retries` budget;
+`trials/candidates.yml` documents each.
 
 ## Tests
 
