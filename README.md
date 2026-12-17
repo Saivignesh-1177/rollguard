@@ -100,7 +100,8 @@ apply installs dependencies and runs the project's tests, so use it on code you 
 
 The next step, from the same install, runs the whole loop on the demo:
 `rollguard apply examples/flask-app --offline --cache tests/fixtures/cache --no-syft --no-docker --no-git --out-dir out`.
-On my laptop it ended with:
+The run recorded in [docs/demo.txt](docs/demo.txt) (2026-12-17, my laptop)
+ended with:
 
 ```text
   G1 kept
@@ -112,7 +113,7 @@ On my laptop it ended with:
   G3 major upgrade pyjwt 1.7.1 -> 2.15.0: applied, verifying
   G3 kept
 rescanning the remediated workspace
-found 33, groups kept 3, applied unverified 0, rolled back 1, fixed 25, remaining 8, scan 1.08s, apply 208.58s
+found 33, groups kept 3, applied unverified 0, rolled back 1, fixed 25, remaining 8, scan 0.21s, apply 299.55s
 ```
 
 Rollguard is not on PyPI yet. Use the git URL above.
@@ -160,7 +161,7 @@ Stdlib only. Python 3.10+. No API keys.
 
 ## Results
 
-### Demo targets, full online runs
+### Demo targets, full runs
 
 I ran `python -m rollguard apply examples/<name> --out-dir docs/demo/<name>` on
 the three demo targets on 2026-12-07, online with an empty Rollguard cache, on a
@@ -425,26 +426,33 @@ Runtime dependencies. A library the code imports can load another package
 for an optional feature with no mention of it anywhere in the project:
 Django's `ImageField` loads Pillow, FastAPI's form parsing loads
 python-multipart, `pandas.read_excel` loads openpyxl. No list closes that
-class, so a package the project declares for run time is never shown unused,
-and neither is a package only such a dependency needs. When nothing imports
-it the verdict is `unknown`, its major upgrade is planned as an ordinary
-risky group that the tests judge, and no `not_affected` statement is
-written. Only a development-only package, or one that only development-only
-packages need, can be `not-imported`. Development-only means:
+class, so a package that may be needed at run time is not shown unused: when
+nothing imports it the verdict is `unknown`, its major upgrade is planned as
+an ordinary risky group that the tests judge, and no `not_affected`
+statement is written. Only a package that every declaration marks as
+development-only can be `not-imported`. Development-only means:
 
 - `devDependencies` in package.json and entries marked `dev` in
-  package-lock.json
-- `[project.optional-dependencies]` in pyproject.toml
+  package-lock.json, unless the project also names the package as a peer
+- an extra in `[project.optional-dependencies]` named for development work,
+  such as `dev` or `test`; any other extra is a feature used at run time
 - the `dev` category in a poetry.lock that records categories
 - a requirements file named for development work: `requirements-dev.txt`,
-  `dev-requirements.txt`, `requirements/test.txt` (the words dev, develop,
-  development, test, tests, testing, lint, ci and typing, set off by `-`, `_`
-  or `.`). A docs file does not count: a docs site can be deployed.
+  `dev-requirements.txt`, `requirements/test.txt`, unless a runtime
+  requirements file includes it
 
-A package declared both ways counts as a runtime dependency. Where the
-inventory does not say which entries are direct (a poetry.lock, a package
-only Syft found), every entry not marked development-only counts as one.
-uv.lock does not mark development groups, so every direct entry in it counts.
+Named for development work means one of the words dev, develop, development,
+test, tests, testing, lint, ci and typing, set off by `-`, `_` or `.`, and no
+word that says otherwise (`requirements-no-dev.txt`,
+`requirements-dev-and-prod.txt`). A docs file does not count: a docs site can
+be deployed. Every other entry counts as a runtime one, including all of a
+uv.lock, whose development groups Rollguard does not tell apart.
+
+The Python marks hold only when Rollguard can read what the project needs at
+run time. They are all set aside, and nothing in Python is shown unused, when
+the scan finds no runtime requirement at all, a requirement given as a URL, a
+Pipfile, requirements in `setup.py` or `setup.cfg`, a
+`pyproject.toml` with dynamic dependencies, or a Poetry one with no lock.
 
 Read a `not_affected` statement as "nothing imports or names it", which is
 what its impact statement says. A name set only in one of the files left out
