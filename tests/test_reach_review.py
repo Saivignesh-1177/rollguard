@@ -2,6 +2,8 @@
 `not_affected` in the VEX file) for a package the project does use, or let one odd file stop the scan.
 """
 import json
+import random
+import shutil
 import time
 import unittest
 from types import SimpleNamespace
@@ -242,7 +244,7 @@ class RuntimeDependencies(Base):
         # proves: the runtime rule follows the dependency graph, so a child never contradicts its parent
         r, status = self.verdict("childlib", runtime={"django", "unusedlib"}, parents={"childlib": {"unusedlib"}})
         self.assertEqual(r.status, "unknown")
-        self.assertIn("unusedlib is declared as a runtime dependency", r.detail)
+        self.assertIn("unusedlib is not shown to be needed for development only", r.detail)
         self.assertNotEqual(status, "not_affected")
 
     def test_without_the_runtime_set_the_verdict_is_as_before(self):
@@ -251,9 +253,10 @@ class RuntimeDependencies(Base):
     def test_which_requirements_files_are_development_only(self):
         # proves: the file name decides, on whole words, so "latest" and "devices" are not "test" and "dev"
         dev = ("requirements-dev.txt", "dev-requirements.txt", "requirements/test.txt", "requirements.lint.txt",
-               "requirements/CI.txt")
+               "requirements/CI.txt", "requirements-py3.11-ci.txt")
         runtime = ("requirements.txt", "requirements/base.txt", "requirements-prod.txt", "requirements-latest.txt",
-                   "devices.txt", "requirements-contest.txt", "requirements_docs.txt")      # a docs site can be deployed
+                   "devices.txt", "requirements-contest.txt", "requirements_docs.txt",      # a docs site can be deployed
+                   "requirements-no-dev.txt", "requirements-non-dev.txt", "requirements-dev-and-prod.txt")
         self.files({name: "somepkg==1.0\n" for name in dev + runtime})
         got = {name: sbom.parse_requirements(self.root / name, self.root)[0].dev for name in dev + runtime}
         self.assertEqual(got, {**dict.fromkeys(dev, True), **dict.fromkeys(runtime, False)})
@@ -272,8 +275,8 @@ class RuntimeDependencies(Base):
                  c("idna", "uv.lock", False), c("httpx", "uv.lock", True),
                  c("express", "package-lock.json", True, eco="npm"), c("qs", "package-lock.json", False, eco="npm"),
                  c("jest", "package-lock.json", True, dev=True, eco="npm")]
-        self.assertEqual(reach.runtime_keys(comps, "PyPI"), {"pillow", "django", "httpx"})
-        self.assertEqual(reach.runtime_keys(comps, "npm"), {"express"})
+        self.assertEqual(reach.runtime_keys(comps, "PyPI"), {"pillow", "django", "httpx", "idna"})
+        self.assertEqual(reach.runtime_keys(comps, "npm"), {"express", "qs"})
 
     def test_a_pin_declared_for_runtime_and_for_development_is_a_runtime_dependency(self):
         # proves: folding a pyproject.toml runtime pin into its requirements-dev.txt twin does not hide it
@@ -281,6 +284,115 @@ class RuntimeDependencies(Base):
                     "pyproject.toml": '[project]\nname = "app"\ndependencies = [\n    "pillow==10.0.0",\n]\n'})
         [c] = [c for c in sbom.inventory(self.root, use_syft=False) if c.name == "pillow"]
         self.assertEqual((c.dev, len(c.also_declared)), (False, 1))
+
+
+class RuntimeDeclarations(Base):
+    """Real manifests through the inventory to a verdict. Nothing imports the package and nothing names it in the code."""
+
+    def outcomes(self, files):
+        for old in self.root.iterdir():
+            shutil.rmtree(old) if old.is_dir() else old.unlink()
+        self.files({"main.py": "import used\n", **files})
+        comps = sbom.inventory(self.root, use_syft=False)
+        idx = reach.scan_imports(self.root)
+        idx.py_dists.update({sbom.normalize_pypi(c.name): [c.name.lower()] for c in comps})
+        # PyPI metadata does not list what an extra brings in, so the Python graph has no edge here
+        graph = registry.npm_parent_graph(comps)
+        return {c.name: reach.assess(c, idx, graph if c.ecosystem == "npm" else {}, [], graph_known=True,
+                                     runtime=reach.runtime_keys(comps, c.ecosystem)).status for c in comps}
+
+    def outcome(self, name, files):
+        return self.outcomes(files)[name]
+
+    @staticmethod
+    def lock(root, packages):
+        return json.dumps({"lockfileVersion": 3, "packages": {"": root, **packages}})
+
+    def test_a_development_package_beside_read_runtime_declarations_can_be_shown_unused(self):
+        # the control for every case below: the rule must still leave something to show
+        self.assertEqual(self.outcome("quietlib", {"requirements.txt": "used==1.0\n", "requirements-dev.txt": "quietlib==1.0\n"}),
+                         "not-imported")
+        self.assertEqual(self.outcome("quietlib", {"pyproject.toml": '[project]\ndependencies = ["used==1.0"]\n'
+                         '[project.optional-dependencies]\ntest = ["quietlib==1.0"]\n'}), "not-imported")
+
+    def test_python_runtime_declarations(self):
+        dev = {"requirements-dev.txt": "quietlib==1.0\n"}
+        run = {"requirements.txt": "used==1.0\n"}
+        project = '[project]\ndependencies = ["used==1.0"]\n'
+        uv = ('[[package]]\nname = "app"\nversion = "1"\nsource = { editable = "." }\ndependencies = [\n'
+              '    { name = "used", extra = ["standard"] },\n]\n\n[[package]]\nname = "used"\nversion = "1.0"\n\n'
+              '[package.optional-dependencies]\nstandard = [\n    { name = "quietlib" },\n]\n\n'
+              '[[package]]\nname = "quietlib"\nversion = "1.0"\n')
+        cases = {
+            "an extra of a runtime dependency in uv.lock": {"uv.lock": uv},
+            "an extra that is a feature": {"pyproject.toml": project + '[project.optional-dependencies]\nimages = ["quietlib==1.0"]\n'},
+            "a test extra written before the same runtime pin": {
+                "pyproject.toml": '[project.optional-dependencies]\ntest = ["quietlib==1.0"]\n[project]\ndependencies = ["quietlib==1.0"]\n'},
+            "a development file included by the runtime one": {**dev, "requirements.txt": "used==1.0\n-r requirements-dev.txt\n"},
+            "the same with --requirement=": {**dev, "requirements.txt": "used==1.0\n--requirement=requirements-dev.txt\n"},
+            "only a development file": dev,
+            "install_requires in setup.py": {**dev, **run, "setup.py": "from setuptools import setup\nsetup(install_requires=open('r').read())\n"},
+            "install_requires in setup.cfg": {**dev, **run, "setup.cfg": "[options]\ninstall_requires = file: r.in\n"},
+            "a poetry pyproject with no lock": {**dev, **run, "pyproject.toml": '[tool.poetry.dependencies]\nother = "^1"\n'},
+            "dynamic dependencies": {**dev, **run, "pyproject.toml": '[project]\ndynamic = ["version", "dependencies"]\n'},
+            "a Pipfile": {**dev, **run, "Pipfile": "[packages]\nother = '*'\n"},
+            "a runtime requirement given as a URL": {**dev, "requirements.txt": "used==1.0\nother @ https://example.org/other.zip\n"},
+            "the same in pyproject.toml": {**dev, "pyproject.toml": '[project]\ndependencies = ["used==1.0", "other @ https://example.org/o.zip"]\n'},
+        }
+        for why, files in cases.items():
+            with self.subTest(why):
+                self.assertEqual(self.outcome("quietlib", files), "unknown")
+
+    def test_what_does_not_hide_a_runtime_declaration(self):
+        # an index address, a URL in project metadata and a setup.cfg for flake8 are not dependencies
+        files = {"requirements.txt": "--extra-index-url https://example.org/simple\n# see https://example.org\nused==1.0\n",
+                 "requirements-dev.txt": "quietlib==1.0\n", "setup.cfg": "[flake8]\nmax-line-length = 100\n",
+                 "pyproject.toml": '[project]\ndependencies = ["used==1.0"]\n[project.urls]\nhome = "https://example.org"\n'}
+        self.assertEqual(self.outcome("quietlib", files), "not-imported")
+
+    def test_npm_runtime_declarations(self):
+        pkg = {"version": "1.0.0"}
+        used = {"node_modules/used": pkg}
+        main = {"main.py": "", "index.js": "require('used')\n"}
+        cases = {
+            "an alias": ({"dependencies": {"q": "npm:quietlib@1"}}, {"node_modules/q": {"name": "quietlib", **pkg}}),
+            "a peer": ({"peerDependencies": {"quietlib": "1"}}, {"node_modules/quietlib": {"peer": True, **pkg}}),
+            "a peer also listed for development": ({"peerDependencies": {"quietlib": "1"}, "devDependencies": {"quietlib": "1"}},
+                                                   {"node_modules/quietlib": {"dev": True, **pkg}}),
+            "declared by nobody": ({}, {"node_modules/quietlib": pkg}),
+            "two copies, one for development": ({"dependencies": {"used": "1"}}, {
+                "node_modules/a/node_modules/quietlib": {"dev": True, **pkg}, "node_modules/b/node_modules/quietlib": pkg}),
+        }
+        for why, (root, packages) in cases.items():
+            with self.subTest(why):
+                self.assertEqual(self.outcome("quietlib", {**main, "package-lock.json": self.lock(root, {**used, **packages})}), "unknown")
+        self.assertEqual(self.outcome("quietlib", {**main, "package-lock.json": self.lock(
+            {"devDependencies": {"quietlib": "1"}}, {**used, "node_modules/quietlib": {"dev": True, **pkg}})}), "not-imported")
+
+    def test_a_lock_entry_of_an_odd_shape_is_skipped(self):
+        self.files({"package-lock.json": self.lock({}, {"node_modules/a": 7, "node_modules/b": {"version": "1.0.0"}})})
+        self.assertEqual([c.name for c in sbom.inventory(self.root, use_syft=False)], ["b"])
+
+    def test_random_layouts_never_show_a_runtime_declaration_unused(self):
+        # proves: wherever else it is also declared, one runtime declaration of a package is enough
+        rnd, seen = random.Random(48), set()
+        for _ in range(150):
+            runtime, dev = rnd.random() < .5, rnd.random() < .8
+            pin = "QuietLib==1.0" if rnd.random() < .3 else "quietlib==1.0"
+            req, devreq, deps, test = ["used==1.0"], ["tool==1.0"], ["used==1.0"], ["tool==1.0"]
+            if runtime:
+                rnd.choice([req, deps]).append(pin)
+            if dev or not runtime:
+                rnd.choice([devreq, test]).append("quietlib==1.0")
+            if rnd.random() < .3:
+                devreq.insert(0, "-r requirements.txt")
+            tables = ["[project]\ndependencies = [%s]\n" % ", ".join(f'"{d}"' for d in deps),
+                      "[project.optional-dependencies]\ntest = [%s]\n" % ", ".join(f'"{d}"' for d in test)]
+            rnd.shuffle(tables)
+            files = {"requirements.txt": "\n".join(req), rnd.choice(["requirements-dev.txt", "requirements_test.txt"]): "\n".join(devreq),
+                     "pyproject.toml": "".join(tables)}
+            seen |= {(runtime, got) for name, got in self.outcomes(files).items() if name.lower() == "quietlib"}
+        self.assertEqual(seen, {(True, "unknown"), (False, "not-imported")})
 
 
 class VexNotes(unittest.TestCase):
