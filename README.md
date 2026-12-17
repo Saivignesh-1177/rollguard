@@ -338,9 +338,9 @@ own risky group of kind `dev-major`, after every other group:
   exercised by the test run itself; a linter or formatter the tests never
   call is not, so its upgrade passes untested.
 - Why it is still off by default: it is a major upgrade, and "nothing
-  imports it" is an import level check, not a call graph. The ways a package
-  runs with no import that Rollguard looks for are in the table below; the
-  limit it keeps is stated after it.
+  imports it" is an import level check, not a call graph. The table below
+  lists the ways a package can run with no import that Rollguard looks for.
+  What it can still miss follows the table.
 - What protects you: the group is verified like any other. Install, tests,
   smoke check and behaviour probe run with the new version; a failure rolls
   it back and the same-major fallback, when there is one, is tried.
@@ -380,7 +380,7 @@ A package can also run with no import of its name. Each case below gives
 | how it is loaded | example | what Rollguard reads |
 |---|---|---|
 | a command or a setting in a file that is not source | `uvicorn` in a Kubernetes manifest, `flask run` in `Dockerfile.prod`, a preset in `.babelrc`, a builder in `angular.json` | every text file in the project except the ones listed below the table. A kind of file Rollguard does not know counts too. |
-| an import a compiler adds | Babel writes `require("@babel/runtime/...")`, TypeScript with `importHelpers` writes `tslib`, the JSX transform writes `react/jsx-runtime` | a fixed list of those packages (`@babel/runtime`, `core-js`, `regenerator-runtime`, `tslib`, `@swc/helpers`, `react`, `vue` and others): the source never shows the import, so one of them is never shown unused |
+| an import a compiler or bundler adds | Babel writes `require("@babel/runtime/...")`, TypeScript with `importHelpers` writes `tslib`, the JSX transform writes `react/jsx-runtime`, Parcel puts `crypto-browserify` in place of `crypto` | a fixed list of those packages, `COMPILER_IMPORTS` in [rollguard/reach.py](rollguard/reach.py): the source never shows the import, so one of them is never shown unused |
 | a driver behind a URL scheme or a backend path | `ENGINE: django.db.backends.postgresql`, `create_engine(os.environ["DATABASE_URL"])` load psycopg2; Sequelize loads `pg` | a fixed list of database, cache and broker drivers for PyPI and npm. The URL often exists only at run time, so a listed driver is never shown unused. |
 | a plugin behind an entry point | pytest loads every `pytest11` plugin by name | `entry_points.txt` of installed distributions; any group other than `console_scripts`, `gui_scripts` or one named after the distribution itself |
 | an npm plugin behind a short name | `extends: "airbnb"` loads eslint-config-airbnb; karma loads every `karma-*` it finds | the package's own name: one with `preset`, `plugin`, `config`, `loader`, `transform` or `reporter` as a word in it is never shown unused |
@@ -391,13 +391,14 @@ A package can also run with no import of its name. Each case below gives
 | a package only one of those depends on | what psycopg, a plugin or `tsc` pulls in | the dependency graph |
 
 Files the scan does not search for names (the exact patterns are `NOT_RUN_RE`,
-`NOT_RUN_DIRS` and `LOGIN_DIRS` in [rollguard/reach.py](rollguard/reach.py)):
+`NOT_RUN_DIRS`, `SECRET_RE`, `SECRET_DIRS` and `LOGIN_DIRS` in
+[rollguard/reach.py](rollguard/reach.py)):
 
 - Lists of dependencies, where every package is named whether used or not:
   `.lock`, `.lockb`, `.lock.yaml`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`,
   `npm-shrinkwrap.json`, `.txt`, requirements files such as `base.in`, conda
   environments, `setup.cfg`, `poetry.toml`, `uv.toml`, `Cargo.toml`, SBOMs
-  (`bom.json`, `.cdx.json`, `.spdx.json`), and the dependency tables of
+  (`bom.json`, `bom.xml`, `.cdx.json`, `.spdx.json`), and the dependency tables of
   `pyproject.toml`, `Pipfile` and `package.json`. The scripts, tasks and tool
   settings next to those tables in `package.json`, and the scripts and tasks
   in the other two, are searched. `package-lock.json` is read for command
@@ -414,19 +415,20 @@ Files the scan does not search for names (the exact patterns are `NOT_RUN_RE`,
   `dependabot.yml`, `renovate.json`, `.coveragerc`, `.gitignore`,
   `.gitattributes`. Python and JavaScript source in those folders is read.
 - Files that may hold secrets, which are never opened: `.env`, `prod.env`,
-  `.env.local`, `.env-prod`, `.envrc`, `.npmrc`, `.yarnrc.yml`, `.pypirc`,
-  `pip.conf`, `.netrc`, `.git-credentials`, `.pgpass`, `.htpasswd`,
+  `.env.local`, `.env-prod`, `.envrc`, `.npmrc`, `.yarnrc`, `.yarnrc.yml`,
+  `.pypirc`, `pip.conf`, `pip.ini`, `.netrc`, `_netrc`, `.git-credentials`, `.pgpass`, `.htpasswd`,
   `.dockercfg`, `.vault-pass`, `credentials.json`, `secrets.yaml`, `.tfvars`,
-  `.tfstate`, `id_rsa`, `.pem`, `.key`, `.ppk`, `.p12`, `.pfx`, `.jks`,
-  `.keystore`, `.kdbx`, `.ssh/`, `.gnupg/`, and the `config` file of `.aws`,
-  `.kube` and `.docker`.
+  `.tfstate`, `service-account.json`, `id_rsa`, `.pem`, `.key`, `.ppk`, `.p12`, `.pfx`, `.jks`,
+  `.keystore`, `.kdbx`, `.keytab`, `.bak` copies of these, `.ssh/`, `.gnupg/`,
+  and the `config` file of `.aws`, `.kube` and `.docker`. A verdict that
+  nothing uses a package gives their number and names the first one.
 - Files over 2 MB that are not source. The verdict gives their number and
   names the first one.
 - `node_modules`, virtual environments, `dist` and `build`.
 
 A file or directory that cannot be read makes every unimported package
 `unknown`, and the verdict names it. So does a link that leads out of the
-project: it is not followed. The scan reads the directory it is given and
+project or to one of the places listed above: it is not followed. The scan reads the directory it is given and
 nothing above it, so when a compose file or a Procfile in a parent folder
 starts the service, scan from that folder. `setup.py` and `noxfile.py` are source: a
 package named in a string there counts as named. An import of a submodule
@@ -435,7 +437,8 @@ counts for the package (`google.protobuf.json_format` is protobuf).
 The limit to know: a library can load a Python package for an optional
 feature while nothing in the project names it. Django's `ImageField` loads
 Pillow, FastAPI's form parsing loads python-multipart, `pandas.read_excel`
-loads openpyxl. Read a `not_affected` statement for a direct dependency as
+loads openpyxl. A compiler or bundler plugin outside the list in the table can
+add an import of its own in the same way. Read a `not_affected` statement for a direct dependency as
 "nothing imports or names it", which is what its impact statement says. A
 name set only in one of the files left out above is the other case to check
 by hand.

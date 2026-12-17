@@ -94,8 +94,8 @@ class EveryTextFileCounts(Base):
         # proves: .env, keys and registry credentials are passed over by name, before any read
         names = (".env", ".env.production", ".npmrc", ".pypirc", ".netrc", "server.pem", "tls.key", "id_rsa", "id_ed25519",
                  "prod.env", ".env-prod", ".yarnrc.yml", "pip.conf", ".git-credentials", "live.tfvars", "live.tfvars.json",
-                 "terraform.tfstate", ".pgpass", ".htpasswd", "credentials.json", "secrets.yaml", "putty.ppk", ".aws/config",
-                 ".aws/credentials", ".docker/config.json", ".kube/config", ".ssh/known_hosts")
+                 "terraform.tfstate", ".pgpass", ".htpasswd", "credentials.json", "secrets.yaml", "putty.ppk", "id_rsa.bak", ".env~", "service-account.json", "x.keytab", ".aws/config",
+                 ".aws/credentials", ".docker/config.json", ".kube/config", ".ssh/known_hosts", ".ssh/tool.py")
         self.files({n: "flask" for n in names} | {"app.py": APP})
         opened, real = [], type(self.root).open
 
@@ -125,18 +125,29 @@ class EveryTextFileCounts(Base):
         section = text.split("Files the scan does not search for names", 1)[1].split("A file or directory that cannot be read", 1)[0]
         listed = set(re.findall(r"`([^`\s]+)`", section))
         searched = {"pyproject.toml", "Pipfile", "package.json", "package-lock.json"}       # read in part, as the text says
-        other = {"NOT_RUN_RE", "NOT_RUN_DIRS", "LOGIN_DIRS", "config", *reach.LOGIN_DIRS, "node_modules", "dist", "build"}
+        other = {"NOT_RUN_RE", "NOT_RUN_DIRS", "SECRET_RE", "SECRET_DIRS", "LOGIN_DIRS", ".bak", "config", *reach.LOGIN_DIRS, "node_modules", "dist", "build"}
         self.assertGreater(len(listed), 60)
         for name in sorted(listed - searched - other):
             with self.subTest(name):
                 tried = [name + "x.yaml"] if name.endswith("/") else [name, "x" + name]
                 self.assertFalse(all(reach._may_load(Path(t)) for t in tried))
-        self.assertEqual({d + "/" for d in reach.NOT_RUN_DIRS} - listed, set())
+        self.assertEqual({d + "/" for d in reach.NOT_RUN_DIRS | reach.SECRET_DIRS} - listed, set())
         self.assertEqual(reach.LOGIN_DIRS - listed, set())
-        # every alternative of the pattern that is one plain name is listed, so a new one cannot be added in silence
-        plain = [re.sub(r"\\", "", a) for a in re.findall(r"(?<=\|)\\\.[a-z_-]+(?:\\\.[a-z]+)?(?=\|)", reach.NOT_RUN_RE.pattern)]
-        self.assertGreater(len(plain), 8)
-        self.assertEqual(set(plain) - listed, set())
+        # each alternative of the two patterns matches something listed, so a new one cannot be added in silence
+        for pattern in (reach.NOT_RUN_RE.pattern, reach.SECRET_RE.pattern):
+            body = pattern.removesuffix(r"(\.bak|\.backup|\.old|~)?$").removesuffix("$")[2:-1]
+            alternatives, depth, word = [], 0, ""
+            for ch in body + "|":
+                depth += (ch == "(") - (ch == ")")
+                if ch == "|" and not depth:
+                    alternatives.append(word)
+                    word = ""
+                else:
+                    word += ch
+            self.assertGreater(len(alternatives), 15)
+            for alt in alternatives:
+                with self.subTest(alt):
+                    self.assertTrue(any(re.fullmatch(alt, t, re.I) for n in listed for t in (n, "x" + n)))
 
     def test_commands_defined_in_a_manifest(self):
         # proves: the task tables of pyproject.toml and Pipfile count, though the dependency lists beside them do not
@@ -209,6 +220,41 @@ class Links(Base):
         self.files({".env": "flask"})
         self.link("config.yaml", self.root / ".env")
         self.assertNotIn("flask", reach.scan_imports(self.root).mentioned)
+        self.assertEqual(self.status(comp("flask"), code=APP).status, "unknown")
+
+    def test_a_link_to_what_the_scan_leaves_out(self):
+        # regression: the link was dropped in silence, so a Dockerfile kept in .devcontainer read "not imported" and its
+        # advisory went from affected to not_affected
+        self.files({p: "flask run" for p in (".devcontainer/Dockerfile", "ops/start.txt", "prod.env", "dist/plug/run.sh", "tests/plug/run.sh")})
+        for name, target, is_dir in (("Dockerfile", ".devcontainer/Dockerfile", False), ("start", "ops/start.txt", False),
+                                     ("settings.yaml", "prod.env", False), ("plug", "dist/plug", True), ("plug", "tests/plug", True)):
+            with self.subTest(target):
+                self.link(name, self.root / target, is_dir)
+                r = self.status(comp("flask"), code=APP)
+                self.assertEqual(r.status, "unknown")
+                self.assertIn(f"{name} (a link to what the scan leaves out)", r.detail)
+                (self.root / name).rmdir() if is_dir and os.name == "nt" else (self.root / name).unlink()
+
+    def test_a_linked_folder_is_judged_as_a_folder(self):
+        # proves: a folder called secrets is not a secret file, and one linked from tests/ is still a test
+        self.link("secrets", self.outside, True)
+        self.assertEqual(self.status(comp("flask"), code=APP).status, "unknown")
+        (self.root / "secrets").rmdir() if os.name == "nt" else (self.root / "secrets").unlink()
+        self.link("tests", self.outside, True)
+        self.assertEqual(self.status(comp("flask"), code=APP).status, "not-imported")
+
+    @unittest.skipUnless(os.name == "nt" and hasattr(os.path, "isjunction"), "junctions are a Windows feature")
+    def test_a_junction_out_of_the_project_is_not_followed(self):
+        import _winapi
+        _winapi.CreateJunction(str(self.outside), str(self.root / "plug"))
+        self.addCleanup((self.root / "plug").rmdir)
+        idx = reach.scan_imports(self.root)
+        self.assertNotIn("flask", idx.mentioned)
+        self.assertEqual(idx.unread, ["plug (a link out of the project)"])
+
+    def test_a_link_that_cannot_be_looked_at(self):
+        with mock.patch.object(type(self.root), "is_symlink", side_effect=PermissionError(13, "denied")):
+            self.assertEqual(self.status(comp("flask"), code=APP).status, "unknown")
 
 
 class LoadedWithoutItsName(Base):
@@ -218,12 +264,28 @@ class LoadedWithoutItsName(Base):
         self.files({"package-lock.json": lock({}), "src/index.js": "export async function load(u) { return { ...(await fetch(u)) }; }\n",
                     ".babelrc": '{"plugins": [["@babel/plugin-transform-runtime", {"regenerator": true}]]}'})
         for name in ("@babel/runtime", "@babel/runtime-corejs2", "@babel/runtime-corejs3", "tslib", "core-js", "core-js-pure",
-                     "regenerator-runtime", "@swc/helpers", "react", "vue"):
+                     "regenerator-runtime", "@swc/helpers", "react", "vue", "react-compiler-runtime", "@emotion/react"):
             with self.subTest(name):
                 r = self.status(npm(name))
                 self.assertEqual(r.status, "unknown")
-                self.assertIn("imported by code that a compiler writes", r.detail)
+                self.assertIn("imported by code that a compiler or bundler writes", r.detail)
         self.assertEqual(self.status(npm("left-pad")).status, "not-imported")     # the control
+
+    def test_a_polyfill_a_bundler_puts_in_place_of_a_node_module(self):
+        # regression: Parcel builds `import "crypto"` with crypto-browserify, which brings elliptic; both read "not imported"
+        self.files({"package-lock.json": lock({}), "src/i.js": 'import {createHash} from "crypto";\ncreateHash("sha256");\n'})
+        up = {"elliptic": {"browserify-sign"}, "browserify-sign": {"crypto-browserify"}}
+        for name in ("crypto-browserify", "stream-browserify", "elliptic"):
+            with self.subTest(name):
+                self.assertEqual(self.status(npm(name), up).status, "unknown")
+
+    def test_a_secret_file_left_closed_is_named_in_the_verdict(self):
+        # proves: a command set only in prod.env cannot be seen, and the reader is told which file to check
+        self.files({"prod.env": "START=flask run", "live.tfvars": "x"})
+        r = self.status(comp("flask"), code=APP)
+        self.assertEqual(r.status, "not-imported")
+        self.assertIn("not opened because it may hold secrets: live.tfvars and 1 more", r.detail)
+        self.assertNotIn("START", r.detail)
 
     def test_a_command_shipped_as_a_script_file(self):
         # regression: awscli installs `aws` as a file, not an entry point, and read "not imported" while a script ran it
@@ -233,18 +295,22 @@ class LoadedWithoutItsName(Base):
         self.assertEqual(self.status(comp("awscli")).status, "not-imported")     # nothing yet says aws is awscli's
         for file, line in (("RECORD", "../../../bin/aws,sha256=x,1"), ("RECORD", "../../Scripts/aws.cmd,,"),
                            ("RECORD", '"C:\\py\\Scripts\\aws.exe",,'), ("RECORD", "/usr/local/bin/aws,,"),
-                           ("installed-files.txt", "../../../../bin/aws")):
+                           ("installed-files.txt", "../../../../bin/aws"), ("RECORD", "../../../sbin/aws,,")):
             with self.subTest(line):
                 (info / file).write_text(f"awscli/__init__.py,,\n{line}\n")
                 self.assertEqual(self.status(comp("awscli")).status, "unknown")
                 (info / file).unlink()
-        (info / "RECORD").write_text("awscli/bin/aws,,\n")        # a file inside the package is not a command
-        self.assertEqual(self.status(comp("awscli")).status, "not-imported")
+        for line in ("awscli/bin/aws,,", "../../../bin/aws/x.pyc,,"):        # neither is a command
+            (info / "RECORD").write_text(line + "\n")
+            self.assertEqual(self.status(comp("awscli")).status, "not-imported")
+        (info / "RECORD").write_bytes(b"../../../bin/aws\xff\xfe,,\n")
+        self.assertEqual(self.status(comp("awscli")).status, "unknown")
 
     def test_a_name_behind_an_escape_or_joined_to_a_flag(self):
         # regression: each of these read "not imported"
         for path, text, c in (("task.json", r'{"run": "cd /srv\nflask run"}', comp("flask")), ("t.json", r'{"run": "\u0066lask run"}', comp("flask")),
                               ("a.json", r'{"use": "@acme\/core"}', npm("@acme/core")), ("run.sh", "node -rdotenv/config app\n", npm("dotenv")),
+                              ("a.js", r"run('\x66lask')", comp("flask")), ("run.sh", "python -Imflask run\n", comp("flask")),
                               ("run.sh", "node -r@acme/register app\n", npm("@acme/register")), ("run.sh", "python -mflask run\n", comp("flask")),
                               ("run.py", "import subprocess\nsubprocess.run([b'flask', b'run'])\n", comp("flask"))):
             with self.subTest(text):
