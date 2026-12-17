@@ -670,19 +670,23 @@ def verified_by(g: Group, cfg: dict, root: Path) -> str:
 
 
 def tests_use_poetry(cfg: dict) -> bool:
-    """True when the configured test command runs poetry, which installs from poetry.lock.
+    """True when the configured test command runs `poetry install` or `poetry sync`, which install from poetry.lock.
 
     Rollguard's own install step reads requirements files, pyproject.toml and uv.lock, never
-    poetry.lock, so only such a test command exercises a regenerated Poetry lock.
+    poetry.lock, so only such a test command exercises a regenerated Poetry lock. `poetry run`
+    alone installs nothing: the tests would run against the old environment.
     """
-    return any(Path(str(a)).stem == "poetry" or "poetry " in str(a) for a in (cfg.get("test_command") or []))
+    args = [str(a) for a in (cfg.get("test_command") or [])]
+    if any(Path(a).stem == "poetry" and b in ("install", "sync") for a, b in zip(args, args[1:])):
+        return True
+    return any(re.search(r"\bpoetry\s+(install|sync)\b", a) for a in args)
 
 
 def unverified_note(g: Group) -> str:
     """Plan time warning for a group that apply may only be able to report as applied, unverified."""
     if g.verified_by == "none" and any(Path(lk).name == "poetry.lock" for c in g.changes for lk in c.relock):
         return ("poetry regenerates the lock, but the tests do not install from poetry.lock unless test_command runs "
-                "poetry, so the group will be reported as applied, unverified")
+                "`poetry install`, so the group will be reported as applied, unverified")
     if g.verified_by == "smoke":
         return ("checked only by the container smoke check; if that does not run (no docker, --no-docker), "
                 "the group is reported as applied, unverified")
