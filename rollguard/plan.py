@@ -548,9 +548,11 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
 
     coupled = []
     if cfg["policy"].get("co_upgrade", True):
+        saved = ({src: list(chs) for src, chs in low.items()}, list(risky), list(plan.deferred))
         try:
             coupled = co_upgrade(plan, scan, fetcher, pins, blocked, leads, low, risky)
         except Exception as e:  # noqa: BLE001 - an optional pass must not take the whole plan down with it
+            low, risky[:], plan.deferred[:] = saved    # undo what the pass took out before it failed
             done = {id(d) for d in plan.deferred}
             plan.deferred += [b["entry"] for b in blocked if id(b["entry"]) not in done]
             plan.notes.append(f"co-upgrade pass failed ({type(e).__name__}: {e}); the fixes it would have planned "
@@ -593,7 +595,13 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         low = {src: [ch for ch in chs if id(ch) not in drop] for src, chs in low.items()}
         low = {src: chs for src, chs in low.items() if chs}
         risky = [(ch, fb if fb and id(fb) not in drop else None, top) for ch, fb, top in risky if id(ch) not in drop]
-        coupled = [cg for cg in coupled if not any(id(ch) in drop for ch in cg["changes"])]   # all of a set or none
+        for cg in coupled:
+            gone = [ch.package for ch in cg["changes"] if id(ch) in drop]
+            if gone:        # all of a set or none: the rest of the set is deferred too, so its advisories stay listed
+                plan.deferred += [{"package": ch.package, "version": ch.current, "findings": ch.clears, "source": ch.source,
+                                   "reason": f"moves in one set with {', '.join(gone)}, which could not be planned"}
+                                  for ch in cg["changes"] if id(ch) not in drop]
+        coupled = [cg for cg in coupled if not any(id(ch) in drop for ch in cg["changes"])]
 
     # assemble groups
     n = 0
@@ -768,7 +776,9 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
                 continue
             if not it["reachable"] and policy.get("dev_major") and "lane" in Change.__dataclass_fields__:
                 for ch in chs:      # with the dev-major lane present and on, its majors are labelled as such
-                    if ch.bump == "major":
+                    fs = [f for f in scan.findings if normalize_pypi(f.package) == normalize_pypi(ch.package)]
+                    # only a major the import scan saw as not imported; a companion without findings has no scan result
+                    if ch.bump == "major" and fs and all(f.reach["status"] == "not-imported" for f in fs):
                         ch.lane = "dev-major"
         fallback = [take_out(lead)] if it["kind"] == "planned" else []
         for ch in chs[1:]:
