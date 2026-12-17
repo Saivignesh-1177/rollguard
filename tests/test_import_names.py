@@ -87,6 +87,12 @@ class Metadata(Base):
         r = reach.assess(comp("acme-plugin"), self.scan("import acmeplug\n", metadata=True), {})
         self.assertEqual(r.status, "imported")
 
+    def test_an_editable_install_finder_is_not_an_import_name(self):
+        self.dist("acme-plugin", record=["__editable___acme_plugin_1_0_finder.py", "__editable__.acme_plugin-1.0.pth",
+                                         "_editable_impl_acme_plugin.py", "acme_plugin-1.0.dist-info/METADATA"])
+        r = reach.assess(comp("acme-plugin"), self.scan("import acmeplug\n", metadata=True), {})
+        self.assertEqual(r.status, "unknown")
+
     def test_a_truly_unused_package_with_known_names_is_still_not_imported(self):
         self.dist("acme-plugin", top="acmeplug")
         r = reach.assess(comp("acme-plugin"), self.scan("import os\n", metadata=True), {})
@@ -100,6 +106,8 @@ class Metadata(Base):
 class DynamicImports(Base):
     def test_a_computed_import_name_means_nothing_can_be_shown_unused(self):
         for code in ("import importlib\nimportlib.import_module(name)\n", "__import__(plugin)\n",
+                     "from importlib import import_module as load\nload(cfg.backend)\n",
+                     "import builtins\nbuiltins.__import__(name)\n", "import importlib\nimportlib.__import__(name)\n",
                      "from importlib import import_module\nimport_module(f'x.{n}')\n"):
             with self.subTest(code=code):
                 r = reach.assess(comp("pytest"), self.scan(code), {})
@@ -116,6 +124,87 @@ class DynamicImports(Base):
         r = reach.assess(Component(name="pg", version="1", ecosystem="npm", source="x"), self.scan("import os\n"), {})
         self.assertEqual(r.status, "unknown")
         self.assertIn("web.js:1", r.detail)
+
+
+class LoadedWithoutAnImport(Base):
+    """Packages that run with no import statement must never read as unused (each gave not_affected before)."""
+
+    def files(self, files):
+        for k, v in files.items():
+            (self.root / k).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / k).write_text(v)
+
+    def assert_not_unused(self, name, code="import os\n", eco="PyPI", parents=None, dists=None):
+        idx = self.scan(code)
+        if dists:
+            idx.py_dists = dists
+        c = Component(name=name, version="1.0", ecosystem=eco, source="x")
+        r = reach.assess(c, idx, parents or {})
+        self.assertNotEqual(r.status, "not-imported", r.detail)
+        if eco == "PyPI":
+            self.assertNotEqual(vex_status(c, r), "not_affected")
+
+    def test_a_server_started_by_the_container_or_procfile(self):
+        self.files({"Dockerfile": 'FROM python:3.12\nCMD ["gunicorn", "app:app"]\n'})
+        self.assert_not_unused("gunicorn")
+        self.files({"Procfile": "web: uvicorn app:app\n"})
+        self.assert_not_unused("uvicorn", dists={"uvicorn": ["uvicorn"]})
+        self.files({"docker/entrypoint.sh": "exec celery -A app worker\n"})
+        self.assert_not_unused("celery", dists={"celery": ["celery"]})
+
+    def test_a_dependency_of_a_package_started_by_a_run_file(self):
+        self.files({"docker-compose.yml": "services:\n  web:\n    command: gunicorn app:app\n"})
+        self.assert_not_unused("acme-worker-lib", parents={"acme-worker-lib": {"gunicorn"}},
+                               dists={"acme-worker-lib": ["acme_worker_lib"]})
+
+    def test_a_dotted_path_in_settings_or_a_driver_in_a_url(self):
+        self.assert_not_unused("django-cors-headers", "MIDDLEWARE = ['corsheaders.middleware.CorsMiddleware']\n",
+                               dists={"django-cors-headers": ["corsheaders"]})
+        self.assert_not_unused("psycopg2-binary", "import sqlalchemy\nsqlalchemy.create_engine('postgresql+psycopg2://h/d')\n")
+        self.assert_not_unused("PyYAML", "exec('import yaml')\n")
+
+    def test_a_docstring_alone_does_not_count(self):
+        r = reach.assess(comp("pytest"), self.scan('"""Run the tests with pytest."""\nimport os\n'), {})
+        self.assertEqual(r.status, "not-imported")
+
+    def test_a_ci_workflow_running_a_tool_does_not_count(self):
+        self.files({".github/workflows/ci.yml": "steps:\n  - run: pytest -q\n"})
+        self.assertEqual(reach.assess(comp("pytest"), self.scan("import os\n"), {}).status, "not-imported")
+
+    def test_notebooks_cython_and_unparseable_files_are_scanned(self):
+        self.files({"nb.ipynb": '{"cells": [{"cell_type": "code", "source": ["%matplotlib inline\\n", "import yaml\\n"]}]}'})
+        self.assert_not_unused("PyYAML")
+        (self.root / "nb.ipynb").unlink()
+        self.files({"fast.pyx": "cimport numpy\nfrom bs4 import BeautifulSoup\ncdef int x = 1\n"})
+        self.assert_not_unused("beautifulsoup4")
+        (self.root / "fast.pyx").unlink()
+        self.files({"legacy.py": "import dateutil\nprint 'python 2'\n"})
+        self.assert_not_unused("python-dateutil")
+
+    def test_js_single_file_components_and_npm_scripts(self):
+        self.files({"src/App.vue": "<script>\nimport _ from 'lodash'\n</script>\n",
+                    "src/Card.svelte": "<script>\nimport dayjs from 'dayjs'\n</script>\n"})
+        self.assert_not_unused("lodash", eco="npm")
+        self.assert_not_unused("dayjs", eco="npm")
+        self.files({"package.json": '{"scripts": {"start": "pm2-runtime server.js"}}'})
+        self.assert_not_unused("pm2-runtime", eco="npm")
+
+
+class WrongEnvironment(Base):
+    def test_the_interpreter_and_the_project_names_are_joined_not_overridden(self):
+        Metadata.dist(self, "acme-plugin", top="acmeplug_v2")
+        orig = reach._interpreter_import_names
+        reach._interpreter_import_names = lambda: {"acme-plugin": ["acmeplug_v1"]}
+        self.addCleanup(setattr, reach, "_interpreter_import_names", orig)
+        for mod in ("acmeplug_v1", "acmeplug_v2"):
+            with self.subTest(mod=mod):
+                r = reach.assess(comp("acme-plugin"), self.scan(f"import {mod}\n", metadata=True), {})
+                self.assertEqual(r.status, "imported")
+
+    def test_installed_metadata_does_not_hide_the_table(self):
+        idx = self.scan("import _pytest\n")
+        idx.py_dists = {"pytest": ["pytest"]}   # an odd install that lists only one of pytest's names
+        self.assertEqual(reach.assess(comp("pytest"), idx, {}).status, "imported")
 
 
 if __name__ == "__main__":

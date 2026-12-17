@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import json
 import importlib.metadata as md
 import re
 from dataclasses import dataclass, field
@@ -52,6 +53,8 @@ class ImportIndex:
     files_scanned: int = 0
     dynamic: dict[str, list[str]] = field(default_factory=dict)   # ecosystem -> "file:line" of imports by computed name
     py_dists: dict[str, list[str]] = field(default_factory=dict)  # normalized distribution -> top-level import names
+    mentions: list[tuple[str, str]] = field(default_factory=list)  # ("file:line", text) of strings and run files that
+                                                                    # can load a package by name (settings, CMD, URLs)
 
 
 def installed_import_names(paths: list[str] | None = None) -> dict[str, list[str]]:
@@ -65,7 +68,8 @@ def installed_import_names(paths: list[str] | None = None) -> dict[str, list[str
         if not tops:  # no top_level.txt (most wheels built by modern backends): take it from RECORD paths
             for f in d.files or []:
                 first = f.parts[0] if f.parts else ""
-                if first and first not in ("..", "__pycache__") and not first.endswith((".dist-info", ".egg-info", ".data", ".pth")):
+                if first and first not in ("..", "__pycache__") and not first.endswith((".dist-info", ".egg-info", ".data", ".pth")) \
+                        and not first.startswith(("__editable__", "_editable_impl_")):  # editable-install finders name no import
                     tops.append(first.split(".")[0])
         if tops:
             out.setdefault(normalize_pypi(name), set()).update(tops)
@@ -97,25 +101,52 @@ def _literal(node: ast.Call) -> str | None:
     return a.value if isinstance(a, ast.Constant) and isinstance(a.value, str) else None
 
 
-def _dynamic_import(node: ast.AST) -> bool:
+def _dynamic_import(node: ast.AST, loaders: set[str]) -> bool:
     if not isinstance(node, ast.Call):
         return False
     f = node.func
-    return (isinstance(f, ast.Name) and f.id in ("__import__", "import_module")) or \
-        (isinstance(f, ast.Attribute) and f.attr == "import_module")
+    return (isinstance(f, ast.Name) and f.id in loaders) or \
+        (isinstance(f, ast.Attribute) and f.attr in ("import_module", "__import__"))
 
 
 def scan_imports(root: Path) -> ImportIndex:
     idx = ImportIndex()
-    # the project's own environment wins over the interpreter running Rollguard
-    idx.py_dists = {**_interpreter_import_names(), **installed_import_names(_project_site_packages(root))}
-    for p, rel in _walk(root, (".py",)):
-        idx.files_scanned += 1
-        try:
-            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
-        except SyntaxError:
+    # union, not override: the interpreter running Rollguard may hold another version with other names, and an
+    # extra name can only make a package look used, never unused
+    idx.py_dists = {k: sorted(set(v)) for k, v in _interpreter_import_names().items()}
+    for k, v in installed_import_names(_project_site_packages(root)).items():
+        idx.py_dists[k] = sorted(set(idx.py_dists.get(k, [])) | set(v))
+    for p, rel in _walk(root, ("", ".sh", ".yml", ".yaml", ".service", ".conf", ".json")):
+        text = p.read_text(encoding="utf-8", errors="replace")
+        if p.name == "package.json":
+            try:
+                text = "\n".join(map(str, (json.loads(text).get("scripts") or {}).values()))
+            except (ValueError, AttributeError):
+                pass   # unparseable: keep the whole text, a name in it still counts
+        elif not RUN_FILE_RE.match(p.name):
             continue
+        idx.mentions.append((rel.as_posix(), text))
+    for p, rel in _walk(root, (".py", ".pyx", ".pxd", ".ipynb")):
+        idx.files_scanned += 1
+        text = p.read_text(encoding="utf-8", errors="replace")
+        if p.suffix == ".ipynb":
+            text = _notebook_code(text)
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:  # Cython, Python 2, notebook magics: fall back to import lines, never skip the file
+            for m in re.finditer(r"^\s*(?:from|c?import)\s+([A-Za-z_][\w.]*)", text, re.M):
+                where = f"{rel.as_posix()}:{text.count(chr(10), 0, m.start()) + 1}"
+                idx.py.setdefault(m.group(1).split(".")[0], []).append(where)
+                idx.py.setdefault(m.group(1), []).append(where)
+            idx.mentions.append((rel.as_posix(), text))
+            continue
+        docs = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
+        idx.mentions += [(f"{rel.as_posix()}:{n.lineno}", n.value) for n in ast.walk(tree) if isinstance(n, ast.Constant)
+                         and isinstance(n.value, str) and id(n) not in docs]
         aliases: dict[str, str] = {}
+        loaders = {"__import__", "import_module"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
+                                                     and n.module in ("importlib", "builtins") for a in n.names
+                                                     if a.name in ("import_module", "__import__") and a.asname}
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for a in node.names:
@@ -128,7 +159,7 @@ def scan_imports(root: Path) -> ImportIndex:
                 idx.py.setdefault(node.module, []).append(f"{rel.as_posix()}:{node.lineno}")
                 for a in node.names:
                     idx.names.setdefault(top, set()).add(a.name)
-            elif _dynamic_import(node):
+            elif _dynamic_import(node, loaders):
                 spec = _literal(node)
                 where = f"{rel.as_posix()}:{node.lineno}"
                 if spec and not spec.startswith("."):
@@ -140,7 +171,7 @@ def scan_imports(root: Path) -> ImportIndex:
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in aliases:
                 idx.names.setdefault(aliases[node.value.id], set()).add(node.attr)
     spec_re = re.compile(r"""(?:require\s*\(\s*|from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]""")
-    for p, rel in _walk(root, (".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx")):
+    for p, rel in _walk(root, (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".vue", ".svelte", ".astro")):
         idx.files_scanned += 1
         text = p.read_text(encoding="utf-8", errors="replace")
         for m in spec_re.finditer(text):
@@ -162,11 +193,30 @@ def scan_imports(root: Path) -> ImportIndex:
     return idx
 
 
+# files that start the deployed program: a package they name (gunicorn in CMD) runs with no import statement.
+# CI workflows are left out on purpose: tools they run are not in the product's execute path.
+RUN_FILE_RE = re.compile(r"^(Dockerfile|Containerfile|Procfile)(\..*)?$|^(docker-)?compose.*\.ya?ml$|.*\.(sh|service|conf)$", re.I)
+
+
+def _notebook_code(text: str) -> str:
+    try:
+        cells = json.loads(text).get("cells", [])
+    except (ValueError, AttributeError):
+        return text
+    src = "\n".join("".join(c.get("source", [])) for c in cells if c.get("cell_type") == "code")
+    return "\n".join("" if ln.lstrip().startswith(("%", "!")) else ln for ln in src.splitlines())
+
+
+def _mentioned(names: list[str], idx: ImportIndex) -> str | None:
+    pats = [re.compile(rf"(?<![\w.-]){re.escape(n)}(?![\w-])") for n in names]
+    return next((where for where, text in idx.mentions if any(p.search(text) for p in pats)), None)
+
+
 def import_names(c: Component, idx: ImportIndex | None = None) -> tuple[list[str], bool]:
     """Import names to look for, and whether they are known (metadata or table) rather than guessed."""
     if c.ecosystem == "PyPI":
         n = normalize_pypi(c.name)
-        known = (idx.py_dists.get(n) if idx else None) or PY_IMPORT_NAMES.get(n)
+        known = sorted(set(idx.py_dists.get(n, []) if idx else []) | set(PY_IMPORT_NAMES.get(n, [])))
         return (known, True) if known else ([n.replace("-", "_")], False)
     return [c.name], True
 
@@ -220,6 +270,13 @@ def assess(c: Component, idx: ImportIndex, parents_of: dict[str, set[str]], symb
     if unsure:
         return Reach("unknown", f"import use could not be established: the import name(s) of {', '.join(unsure)} are not "
                                 "known from installed metadata or Rollguard's table, so a missing import proves nothing")
+    # a package named in a string or run file, or depended on by one that is, may run with no import
+    named = {_k(c), *import_names(c, idx)[0]}
+    for p in seen:
+        named |= {p, *import_names(Component(name=p, version=None, ecosystem=c.ecosystem, source=""), idx)[0]}
+    if where := _mentioned(sorted(named), idx):
+        return Reach("unknown", f"import use could not be established: {where} names {c.name} or a package that depends on it in a string or a run file "
+                                "(settings, a server command, a URL), which can load it with no import statement")
     if dyn := idx.dynamic.get(c.ecosystem):
         return Reach("unknown", f"import use could not be established: first-party code imports by a computed name at "
                                 f"{dyn[0]}, so no package can be shown unused", dyn[:3])
