@@ -622,9 +622,11 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
 
     coupled = []
     if cfg["policy"].get("co_upgrade", True):
+        saved = ({src: list(chs) for src, chs in low.items()}, list(risky), list(plan.deferred))
         try:
             coupled = co_upgrade(plan, scan, fetcher, pins, blocked, leads, low, risky)
         except Exception as e:  # noqa: BLE001 - an optional pass must not take the whole plan down with it
+            low, risky[:], plan.deferred[:] = saved    # undo what the pass took out before it failed
             done = {id(d) for d in plan.deferred}
             plan.deferred += [b["entry"] for b in blocked if id(b["entry"]) not in done]
             plan.notes.append(f"co-upgrade pass failed ({type(e).__name__}: {e}); the fixes it would have planned "
@@ -667,7 +669,13 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
         low = {src: [ch for ch in chs if id(ch) not in drop] for src, chs in low.items()}
         low = {src: chs for src, chs in low.items() if chs}
         risky = [(ch, fb if fb and id(fb) not in drop else None, top) for ch, fb, top in risky if id(ch) not in drop]
-        coupled = [cg for cg in coupled if not any(id(ch) in drop for ch in cg["changes"])]   # all of a set or none
+        for cg in coupled:
+            gone = [ch.package for ch in cg["changes"] if id(ch) in drop]
+            if gone:        # all of a set or none: the rest of the set is deferred too, so its advisories stay listed
+                plan.deferred += [{"package": ch.package, "version": ch.current, "findings": ch.clears, "source": ch.source,
+                                   "reason": f"moves in one set with {', '.join(gone)}, which could not be planned"}
+                                  for ch in cg["changes"] if id(ch) not in drop]
+        coupled = [cg for cg in coupled if not any(id(ch) in drop for ch in cg["changes"])]
 
     # assemble groups
     n = 0
@@ -750,8 +758,12 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
                 return ch
         return None
 
-    def take_out(ch) -> "Change | None":
-        """Remove a planned change from its own group; returns its fallback when it had one."""
+    def take_out(ch, keep_low: bool = False) -> "Change | None":
+        """Remove a planned change from its own group; returns its fallback when it had one.
+
+        keep_low: a companion's own low change still fixes on its own if the set fails, so it is its fallback.
+        """
+        was_low = any(x is ch for chs in low.values() for x in chs)
         for src in list(low):
             low[src] = [x for x in low[src] if x is not ch]
             if not low[src]:
@@ -759,7 +771,7 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
         leads.pop(id(ch), None)
         fb = next((f for c, f, _ in risky if c is ch), None)
         risky[:] = [r for r in risky if r[0] is not ch]
-        return fb
+        return ch if keep_low and was_low else fb
 
     def companion(comp, target: str, why: str) -> Change:
         recs = scan.advisories.get(f"PyPI|{comp.name}", [])
@@ -847,14 +859,16 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
                 continue
             if not it["reachable"] and policy.get("dev_major") and "lane" in Change.__dataclass_fields__:
                 for ch in chs:      # with the dev-major lane present and on, its majors are labelled as such
-                    if ch.bump == "major":
+                    fs = [f for f in scan.findings if normalize_pypi(f.package) == normalize_pypi(ch.package)]
+                    # only a major the import scan saw as not imported; a companion without findings has no scan result
+                    if ch.bump == "major" and fs and all(f.reach["status"] == "not-imported" for f in fs):
                         ch.lane = "dev-major"
         fallback = [take_out(lead)] if it["kind"] == "planned" else []
         for ch in chs[1:]:
             mine = next((c for c in pins[normalize_pypi(ch.package)] if (c.source, c.version) == (ch.source, ch.current)), None)
             old = planned_for(mine) if mine else None
             if old is not None:
-                fallback.append(take_out(old))
+                fallback.append(take_out(old, keep_low=True))
         fallback = [fb for fb in fallback if fb is not None]
         for n in [me, *others]:
             claimed[n] = len(out)
@@ -885,19 +899,23 @@ def verified_by(g: Group, cfg: dict, root: Path) -> str:
 
 
 def tests_use_poetry(cfg: dict) -> bool:
-    """True when the configured test command runs poetry, which installs from poetry.lock.
+    """True when the configured test command runs `poetry install` or `poetry sync`, which install from poetry.lock.
 
     Rollguard's own install step reads requirements files, pyproject.toml and uv.lock, never
-    poetry.lock, so only such a test command exercises a regenerated Poetry lock.
+    poetry.lock, so only such a test command exercises a regenerated Poetry lock. `poetry run`
+    alone installs nothing: the tests would run against the old environment.
     """
-    return any("poetry" in str(a) for a in (cfg.get("test_command") or []))
+    args = [str(a) for a in (cfg.get("test_command") or [])]
+    if any(Path(a).stem == "poetry" and b in ("install", "sync") for a, b in zip(args, args[1:])):
+        return True
+    return any(re.search(r"\bpoetry\s+(install|sync)\b", a) for a in args)
 
 
 def unverified_note(g: Group) -> str:
     """Plan time warning for a group that apply may only be able to report as applied, unverified."""
     if g.verified_by == "none" and any(Path(lk).name == "poetry.lock" for c in g.changes for lk in c.relock):
         return ("poetry regenerates the lock, but the tests do not install from poetry.lock unless test_command runs "
-                "poetry, so the group will be reported as applied, unverified")
+                "`poetry install`, so the group will be reported as applied, unverified")
     if g.verified_by == "smoke":
         return ("checked only by the container smoke check; if that does not run (no docker, --no-docker), "
                 "the group is reported as applied, unverified")

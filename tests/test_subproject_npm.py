@@ -127,6 +127,12 @@ class LockRegeneration(Case):
         self.assertEqual(self.seen, FILES)             # the workspace is back to what it was
         self.assertEqual(res.written, [])
 
+    def test_a_string_test_command_is_refused_not_split_into_letters(self):
+        res = self.apply([self.group()], subprojects={"frontend": {"test_command": "npm test"}})
+        self.assertEqual(res.groups[0].outcome, "rolled-back")
+        self.assertIn("subprojects test_command must be a list of arguments", res.groups[0].reason)
+        self.assertEqual(self.seen, FILES)
+
     def test_a_lock_npm_did_not_move_is_rolled_back(self):
         res = self.apply([self.group()], run=self.fake_npm(honour=False))
         self.assertEqual(res.groups[0].outcome, "rolled-back")

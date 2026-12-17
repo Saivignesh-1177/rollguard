@@ -20,7 +20,8 @@ import sys
 from pathlib import Path
 
 
-TOOLS = {"uv", "poetry"}   # lock file tools a candidate may ask the workflow to pip install on the runner
+# lock file tools a candidate may ask the workflow to pip install on the runner, pinned so a trial rerun is comparable
+TOOLS = {"uv": "0.13.17", "poetry": "2.5.3"}
 
 # What happened to each advisory a trial found. "fixed" is confirmed by the rescan; every other
 # key counts advisories still open afterwards, by the first reason that applies (see
@@ -83,7 +84,7 @@ def load_candidates(path: Path) -> list[dict]:
             raise ValueError(f"{c['repo']}: dev_major must be true or false: {c['dev_major']!r}")
         if c.setdefault("transitive_major", "false") not in ("true", "false"):
             raise ValueError(f"{c['repo']}: transitive_major must be true or false: {c['transitive_major']!r}")
-        if not set(c.setdefault("tools", "").split()) <= TOOLS:
+        if not set(c.setdefault("tools", "").split()) <= TOOLS.keys():
             raise ValueError(f"{c['repo']}: tools may only name {', '.join(sorted(TOOLS))}: {c['tools']!r}")
         if not re.fullmatch(r"|[1-9]\d?", c.setdefault("retries", "")):
             raise ValueError(f"{c['repo']}: retries must be a number from 1 to 99: {c['retries']!r}")
@@ -94,7 +95,10 @@ def matrix(cands: list[dict], only: str = "") -> list[dict]:
     want = {x.strip().lower() for x in only.split(",") if x.strip()}
     keep = ("repo", "ref", "path", "test", "slug", "python", "apt", "install", "include", "dev_major", "tools",
             "retries", "transitive_major")
-    return [{k: c.get(k, "") for k in keep} for c in cands if not want or c["repo"].lower() in want]
+    rows = [{k: c.get(k, "") for k in keep} for c in cands if not want or c["repo"].lower() in want]
+    for r in rows:
+        r["tools"] = " ".join(f"{t}=={TOOLS[t]}" for t in r["tools"].split())
+    return rows
 
 
 def load_results(root: Path) -> list[dict]:
