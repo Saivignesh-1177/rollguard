@@ -342,7 +342,11 @@ def run_apply(root: Path, cfg: dict, the_plan: planmod.Plan, write: bool = False
                     fb = replace(fb, changes=[c for c in fb.changes if c.package not in moved])
                 if fb.changes:
                     log(f"  trying fallback {fb.id}")
-                    res.groups.append(_try(ws, ver, fb, baseline_out, log))
+                    fr = _try(ws, ver, fb, baseline_out, log)
+                    res.groups.append(fr)
+                    # a fallback can hold fixes that do not depend on each other; one that fails must not take the rest down
+                    if fr.outcome == "rolled-back":
+                        res.groups += split_retry(ws, ver, fb, fr, baseline_out, log, cfg)
                 else:
                     log(f"  fallback {fb.id} not tried: the split already kept every package it would move")
         if followup is not None:
