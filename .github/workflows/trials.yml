@@ -79,6 +79,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends $APT
+      - name: Install lock file tools the candidate asks for
+        if: ${{ matrix.candidate.tools != '' }}
+        env:
+          TOOLS: ${{ matrix.candidate.tools }}
+        # names are checked against a fixed list (uv, poetry) in trials/report.py before they reach the matrix
+        run: python -m pip install -q $TOOLS
       - name: Scan, plan, apply, verify
         env:
           CANDIDATE: ${{ toJSON(matrix.candidate) }}
