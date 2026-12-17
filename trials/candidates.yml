@@ -15,6 +15,15 @@
 #   apt      space separated system packages installed on the runner before the trial
 #   install  false skips Rollguard's own install step (the first requirements*.txt plus
 #            pyproject dependencies) when that guess is wrong; the test command installs instead
+# Optional opt-ins, off unless set, also checked in trials/report.py:
+#   include    space separated directories the default scan scope leaves out (an example app with
+#              its own package-lock.json); written to scan.include
+#   dev_major  true plans major upgrades of packages nothing imports (test runners, linters, build
+#              tools) in the dev-major lane; written to policy.dev_major
+#   tools      lock file tools to pip install on the runner: uv, poetry
+#   retries    verification runs spent on splitting one failed group (default 8); retry.max_attempts
+# The second trial run left 462 of 549 advisories open. The opt-ins below are set where that run
+# showed a category they address: sub-project npm locks, dev tooling majors, uv.lock.
 #
 # The test commands follow each project's CI or tox config, simplified to one command.
 # The first trial run (2026-12-09) had ten red baselines, all from commands here that did
@@ -32,6 +41,7 @@ candidates:
     stars: 16074
     pushed: 2026-11-26
     test: '"$PY" -m pytest -q -p no:cacheprovider tests'
+    dev_major: true
     why: Widely used HTTP client whose dev pins are all exact; small test suite with no services.
   - repo: boto/boto3
     ref: develop
@@ -59,6 +69,7 @@ candidates:
     stars: 11064
     pushed: 2026-11-11
     test: '"$PY" -m pip install -q -r requirements-test.txt -e . && "$PY" -m pytest -q tests/unit'
+    dev_major: true
     why: Fully pinned pip-compile output across two files; serverless framework, cloud adjacent.
   - repo: jertel/elastalert2
     ref: master
@@ -101,6 +112,8 @@ candidates:
     pushed: 2026-12-07
     python: 3.11
     test: 'export TESTING_DATABASE_URL=sqlite:// AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing; "$PY" -m pip install -q -U "pip>=25.1" && "$PY" -m pip install -q --group dev && "$PY" -m pytest -q -p no:cacheprovider -p no:sugar -W ignore::sqlalchemy.exc.SADeprecationWarning -W ignore::sqlalchemy.exc.SAWarning -n auto tests'
+    dev_major: true
+    tools: uv
     why: Flask app with a long fully pinned list; security community project.
   - repo: hacs/integration
     ref: main
@@ -122,6 +135,9 @@ candidates:
     pushed: 2026-12-04
     apt: gettext
     test: '(cd allauth && "$PY" ../manage.py compilemessages >/dev/null) && "$PY" -m pytest -q -p no:cacheprovider --ds=tests.projects.regular.settings tests'
+    include: examples/react-spa/frontend
+    dev_major: true
+    retries: 12
     why: Authentication library with partial pins; tests how unpinned lines are reported.
   - repo: jupyterhub/repo2docker
     ref: main
@@ -152,6 +168,7 @@ candidates:
     python: 3.11
     install: false
     test: '"$PY" -m pip install -q --only-binary=grpcio -r requirements.txt -r requirements-dev.txt -e . && "$PY" -m pytest -q -p no:cacheprovider tests'
+    dev_major: true
     why: Largest pinned list in the set; platform tooling, close to cloud engineering work.
   - repo: python/miss-islington
     ref: main
@@ -198,6 +215,7 @@ candidates:
     stars: 12909
     pushed: 2026-12-02
     test: '"$PY" -m pip install -q -U "pip>=25.1" && "$PY" -m pip install -q --group dev -e . && "$PY" -m pytest -q tests'
+    tools: uv
     why: uv.lock project. Rollguard reads the lock but does not edit it, so this measures scan accuracy and the deferral path.
   - repo: fastapi/fastapi
     ref: master
@@ -216,4 +234,5 @@ candidates:
     stars: 1083
     pushed: 2026-12-09
     test: '"$PY" -m pip install -q -e . && "$PY" -m unittest'
+    tools: uv
     why: Small security library with unittest tests; the uv.lock case with the fewest moving parts.
