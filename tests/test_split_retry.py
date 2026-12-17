@@ -118,6 +118,21 @@ class SplitRetry(unittest.TestCase):
         res, _ = self.run_it(["ddd"])
         self.assertEqual(self.outcomes(res), [("G1", "rolled-back", NAMES)])
 
+    def test_a_fallback_after_a_split_only_moves_what_the_split_did_not_keep(self):
+        major = [Change(ecosystem="PyPI", package=n, source="requirements.txt", line=i + 1, current="1.0.0",
+                        target="2.0.0", bump="major", clears=[f"ADV-{n}"], remaining=[], reason="test")
+                 for i, n in enumerate(NAMES)]
+        self.group = Group(id="G1", title="majors", risk="risky", kind="deps", changes=major,
+                           fallback=Group(id="G1b", title="minors", risk="low", kind="deps",
+                                          changes=[change(n, i + 1) for i, n in enumerate(NAMES)]))
+        (self.root / "check.py").write_text(CHECK.format(bad=["ddd==2.0.0"]))
+        res = run_apply(self.root, self.cfg, Plan(groups=[self.group]), log=lambda *_: None, use_docker=False,
+                        prefer_git=False, write=True)
+        fb = res.groups[-1]
+        self.assertEqual((fb.group, fb.outcome, [c["package"] for c in fb.changes]), ("G1b", "kept", ["ddd"]))
+        self.assertEqual((self.root / "requirements.txt").read_text(),
+                         "aaa==2.0.0\nbbb==2.0.0\nccc==2.0.0\nddd==1.1.0\neee==2.0.0\n")
+
     def test_the_same_package_pinned_twice_moves_as_one_unit(self):
         (self.root / "requirements-dev.txt").write_text("ddd==1.0.0\n")
         self.group.changes.append(change("ddd", 1, "requirements-dev.txt"))

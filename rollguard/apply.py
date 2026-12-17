@@ -25,7 +25,7 @@ import shutil
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import plan as planmod
@@ -155,7 +155,7 @@ def unverified_reason(g: planmod.Group, ver: Verifier, v: Verification) -> str:
     for ch in g.changes:
         if any(Path(lk).name == "poetry.lock" for lk in ch.relock) and not planmod.tests_use_poetry(ver.cfg):
             gaps.append("poetry regenerated the lock, but the tests did not install from poetry.lock (the install "
-                        "step reads requirements files, pyproject.toml and uv.lock); a test_command that runs poetry, "
+                        "step reads requirements files, pyproject.toml and uv.lock); a test_command that runs `poetry install`, "
                         "such as `poetry install` then `poetry run pytest`, has the new lock tested")
             continue
         if ch.ecosystem == "docker":
@@ -331,11 +331,20 @@ def run_apply(root: Path, cfg: dict, the_plan: planmod.Plan, write: bool = False
         for g in the_plan.groups:
             gr = _try(ws, ver, g, baseline_out, log)
             res.groups.append(gr)
-            parts = split_retry(ws, ver, g, gr, baseline_out, log, cfg) if gr.outcome == "rolled-back" else []
-            res.groups += parts
-            if gr.outcome == "rolled-back" and g.fallback:
-                log(f"  trying fallback {g.fallback.id}")
-                res.groups.append(_try(ws, ver, g.fallback, baseline_out, log))
+            rolled = gr.outcome == "rolled-back"    # read first: split_retry relabels a split group "split"
+            split = split_retry(ws, ver, g, gr, baseline_out, log, cfg) if rolled else []
+            res.groups += split
+            if rolled and g.fallback:
+                # the split may already have moved some packages; their fallback edits would match nothing
+                moved = {c["package"] for r in split if r.outcome != "rolled-back" for c in r.changes}
+                fb = g.fallback
+                if moved:
+                    fb = replace(fb, changes=[c for c in fb.changes if c.package not in moved])
+                if fb.changes:
+                    log(f"  trying fallback {fb.id}")
+                    res.groups.append(_try(ws, ver, fb, baseline_out, log))
+                else:
+                    log(f"  fallback {fb.id} not tried: the split already kept every package it would move")
         if followup is not None:
             for g in followup(ws.project, len(the_plan.groups) + 1):
                 log(f"second pass {g.id}: {g.title}")

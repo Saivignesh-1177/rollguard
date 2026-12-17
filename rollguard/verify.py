@@ -197,6 +197,12 @@ class Verifier:
                     last.detail = (f"poetry update left {ch.package} at {', '.join(sorted(got)) or 'no version'} in {lock}, "
                                    f"below {ch.target}; a constraint in pyproject.toml or of another package holds it there")
                     return last
+                jump = sorted(v for v in got if versions.bump_kind("PyPI", ch.current, v) == "major")
+                if jump and versions.bump_kind("PyPI", ch.current, ch.target) != "major":
+                    last.ok = False
+                    last.detail = (f"poetry update moved {ch.package} {ch.current} to {', '.join(jump)} in {lock}, a major "
+                                   f"upgrade the plan did not make (target {ch.target}); tighten the constraint in pyproject.toml")
+                    return last
                 moved.append(f"{ch.package} {', '.join(sorted(got))}")
             last.detail += f"; {lock} now has " + ", ".join(moved)
         return last
@@ -393,13 +399,18 @@ class Verifier:
             argv = sub.get("test_command")
             if not argv:
                 continue
+            if not isinstance(argv, list):
+                steps.append(StepResult("subtests", False, 0.0, f"{d}: subprojects test_command must be a list of "
+                                        f"arguments, such as [\"npm\", \"test\"], not {argv!r}"))
+                return steps
             if sub.get("install", True):
                 r = _run("subinstall", [self.npm, "ci", *quiet], where, 900, env=env)
                 r.detail = f"{d}: {r.detail}"
                 steps.append(r)
                 if not r.ok:
                     return steps
-            r = _run("subtests", self._expand([str(a) for a in argv]), where, self.test_timeout)
+            with self._activated():
+                r = _run("subtests", self._expand([str(a) for a in argv]), where, self.test_timeout)
             r.detail = f"{d}: {r.detail}"
             steps.append(r)
             if not r.ok:

@@ -153,6 +153,42 @@ class TargetNeedsANewerPin(Case):
         self.assertIn("coupled: webclient 3.14.4 requires urlkit<2.0,>=1.17.0", co.title)
         self.assertIn("moves with the fix it is coupled to", co.changes[1].reason)
 
+    def test_a_companion_that_had_its_own_fix_keeps_it_as_the_fallback(self):
+        world = World(self.WORLD.versions, self.WORLD.requires,
+                      self.WORLD.adv + [("urlkit", "1.16.0")])
+        p = self.plan(world, self.FILES)
+        co = next(g for g in p.groups if g.coupled)
+        self.assertEqual([(c.package, c.target) for c in co.changes], [("webclient", "3.14.4"), ("urlkit", "1.17.0")])
+        self.assertIsNotNone(co.fallback)        # if the set fails, urlkit's own fix is still tried
+        self.assertEqual([(c.package, c.target) for c in co.fallback.changes], [("urlkit", "1.16.0")])
+        self.assertNotIn("urlkit", [c.package for g in p.groups if not g.coupled for c in g.changes])
+
+    def test_a_pass_failing_after_it_took_a_change_out_puts_it_back(self):
+        real = plan.co_upgrade
+
+        def failing_late(p, scan, fetcher, pins, blocked, leads, low, risky):
+            class Pins(dict):       # raises once webclient has been taken out of its own group
+                def __getitem__(self, k):
+                    if not any(c.package == "webclient" for chs in low.values() for c in chs):
+                        raise RuntimeError("late")
+                    return dict.__getitem__(self, k)
+            return real(p, scan, fetcher, Pins(pins), blocked, leads, low, risky)
+        with mock.patch.object(plan, "co_upgrade", failing_late):
+            p = self.plan(self.WORLD, self.FILES)
+        self.assertIn("co-upgrade pass failed (RuntimeError: late)", p.notes[0])
+        [g] = p.groups
+        self.assertEqual(sorted(c.package for c in g.changes), ["plain", "webclient"])
+
+    def test_a_set_that_cannot_be_planned_defers_every_member(self):
+        files = {**self.FILES, "uv.lock": "version = 1\n",
+                 "pyproject.toml": '[project]\nname = "app"\nversion = "0"\ndependencies = ["urlkit==1.9.3"]\n'}
+        with mock.patch.object(plan, "uv_available", lambda: False):
+            p = self.plan(self.WORLD, files)
+        self.assertEqual([c.package for g in p.groups for c in g.changes], ["plain"])
+        why = {d["package"]: d["reason"] for d in p.deferred}
+        self.assertIn("uv is not installed", why["urlkit"])
+        self.assertEqual(why["webclient"], "moves in one set with urlkit, which could not be planned")
+
     def test_a_pin_that_already_fits_is_left_alone(self):
         p = self.plan(self.WORLD, {"requirements.txt": "plain==1.0.0\nurlkit==1.20.0\nwebclient==3.7.4\n"})
         [g] = p.groups
