@@ -452,10 +452,11 @@ development file proves little when the project also declares runtime needs
 somewhere else, so in these cases nothing in Python is shown unused:
 
 - no runtime requirement was found at all
-- a runtime requirement is a URL or names an extra (`fastapi[standard]`),
-  or includes a file that is not there
-- there is a Pipfile, a conda `environment.yml`, or a `setup.py` or
-  `setup.cfg` with requirements
+- a runtime requirement is anything but a name, versions and a marker: an
+  extra (`fastapi[standard]`), a URL, a local path, an archive
+- a runtime file includes one that is not there or is outside the project
+- next to any of these files, or in a folder above them, there is a Pipfile,
+  a conda `environment.yml`, or a `setup.py` or `setup.cfg` with requirements
 - a `pyproject.toml` has dynamic dependencies, or is a Poetry one with no
   lock
 

@@ -105,9 +105,13 @@ _INCLUDE = re.compile(r"(?:-r\s*|--requirement(?:\s+|\s*=\s*))(\S.*)")
 def parse_requirements(path: Path, root: Path, seen: set | None = None, runtime: bool = False) -> list[Component]:
     """Components of a requirements file and the files it includes. runtime: a runtime file includes this one."""
     seen = seen if seen is not None else set()
-    if path.resolve() in seen or not path.exists():
+    if path in seen:      # before the checks that read the disk: a file can repeat one include thousands of times
         return []
-    seen.add(path.resolve())
+    seen.add(path)
+    real = path.resolve()
+    if real in seen and real != path or not path.is_file() or not path.is_relative_to(root):
+        return []
+    seen.add(real)
     out: list[Component] = []
     rel = path.relative_to(root).as_posix()
     dev = not runtime and dev_name(path.stem)
@@ -522,21 +526,37 @@ def inventory(root: Path, use_syft: bool | None = None, scope: dict | None = Non
     return out
 
 
-# a requirement that brings in packages no list here names: one given as a URL, or with an extra (fastapi[standard])
-_OPAQUE = re.compile(r"://|\s@\s|^[\w.-]+\s*\[")
-_POETRY_OR_DYNAMIC = re.compile(r"""tool\.poetry|^[ \t]*project\.|^[ \t]*dynamic[ \t]*=[ \t]*\[[^\]]*["']dependencies["']""", re.M)
+# A package, versions, a marker: a requirement that says no more than this brings in nothing the metadata does not list.
+# An extra (fastapi[standard]), a URL, a path, an archive or any other spelling may, so those are not plain.
+_PLAIN = re.compile(r"[A-Za-z0-9][\w.-]*\s*(?:\(?[<>=!~][^;@\[]*)?(?:;.*)?")
+_ARCHIVE = re.compile(r"\.(?:whl|zip|tgz|tar|gz|bz2|xz)$", re.I)
 
 
-def _opaque_file(p: Path) -> bool:
-    """Whether a requirements file holds an opaque requirement, or includes a file that is not found."""
-    for raw in p.read_text(encoding="utf-8", errors="replace").splitlines():
+def _plain(req: str) -> bool:
+    req = req.strip()
+    return bool(_PLAIN.fullmatch(req)) and not _ARCHIVE.search(req.split(";")[0].strip())
+
+
+def _all_plain(p: Path, root: Path, seen: set) -> bool:
+    """Whether a requirements file and those it includes hold plain requirements only, every one of them read."""
+    if p.resolve() in seen:
+        return True
+    seen.add(p.resolve())
+    for raw in dict.fromkeys(p.read_text(encoding="utf-8", errors="replace").splitlines()):
         line = raw.split(" #", 1)[0].strip()
         if inc := _INCLUDE.match(line):
-            if not (p.parent / inc.group(1)).is_file():
-                return True
-        elif not line.startswith(("#", "--")) and _OPAQUE.search(line):
-            return True
-    return False
+            to = p.parent / inc.group(1)
+            if not to.is_file() or not to.is_relative_to(root) or not _all_plain(to, root, seen):
+                return False
+        elif line.startswith(("-e", "--editable")) or line and line[0] not in "#-" and not _plain(line):
+            return False
+    return True
+
+
+def _outside_project_table(text: str) -> bool:
+    """Whether a pyproject.toml names its dependencies where the line parser does not look."""
+    return bool("tool.poetry" in text or re.search(r"""^[ \t]*["']?project["']?[ \t]*[.=]""", text, re.M)
+                or re.search(r"""^[ \t]*["']?dynamic["']?[ \t]*=""", text, re.M) and re.search(r"""["']dependencies["']""", text))
 
 
 def _unread_runtime(root: Path, files: list[Path], comps: list[Component]) -> bool:
@@ -547,7 +567,7 @@ def _unread_runtime(root: Path, files: list[Path], comps: list[Component]) -> bo
     if not any(c.ecosystem == "PyPI" and not c.dev for c in comps):
         return True
     for p in {*files, *(root / c.source for c in comps if c.ecosystem == "PyPI")}:
-        if p.suffix == ".txt" and not dev_name(p.stem) and p.is_file() and _opaque_file(p):
+        if p.suffix == ".txt" and not dev_name(p.stem) and p.is_file() and not _all_plain(p, root, set()):
             return True
     for d in {a for p in files for a in p.parents if a == root or root in a.parents}:
         def text(name: str) -> str:
@@ -558,8 +578,8 @@ def _unread_runtime(root: Path, files: list[Path], comps: list[Component]) -> bo
         if (d / "poetry.lock").is_file() or (d / "uv.lock").is_file():
             continue    # the lock holds what its pyproject.toml declares
         project = text("pyproject.toml")
-        if project and (_POETRY_OR_DYNAMIC.search(project)
-                        or any(not dev and _OPAQUE.search(entry) for _, entry, dev in pyproject_entries(d / "pyproject.toml"))):
+        if project and (_outside_project_table(project)
+                        or any(not dev and not _plain(entry) for _, entry, dev in pyproject_entries(d / "pyproject.toml"))):
             return True
     return False
 
