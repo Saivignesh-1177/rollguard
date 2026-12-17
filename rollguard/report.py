@@ -32,6 +32,9 @@ def summarize(scan, the_plan=None, applied=None, residual=None) -> dict:
         s["groups_kept"] = sum(1 for g in applied.groups if g.outcome == "kept")
         s["groups_unverified"] = sum(1 for g in applied.groups if g.outcome == "unverified")
         s["groups_rolled_back"] = sum(1 for g in applied.groups if g.outcome == "rolled-back")
+        s["groups_split"] = sum(1 for g in applied.groups if g.outcome == "split")
+        s["culprits"] = [{"group": g.group, "packages": g.culprit, "reason": g.reason}
+                         for g in applied.groups if g.outcome == "rolled-back" and g.culprit]
         s["apply_seconds"] = applied.seconds
         s["aborted"] = applied.aborted
     if residual is not None:
@@ -83,6 +86,9 @@ def markdown(ev: dict) -> str:
         L.append(f"| groups kept after verification | {s['groups_kept']} |")
         L.append(f"| groups applied, unverified | {s.get('groups_unverified', 0)} |")
         L.append(f"| groups rolled back automatically | {s['groups_rolled_back']} |")
+        if s.get("groups_split"):
+            L.append(f"| failed groups split and retried by package | {s['groups_split']} (culprits: "
+                     f"{', '.join(p for c in s.get('culprits', []) for p in c['packages']) or 'none found'}) |")
     if "findings_fixed" in s:
         L.append(f"| findings fixed (confirmed by rescan) | {s['findings_fixed']} |")
         L.append(f"| findings still open | {s.get('findings_still_open', s['findings_remaining'])} |")
@@ -119,7 +125,7 @@ def markdown(ev: dict) -> str:
             if g.get("fallback"):
                 plan_groups[g["fallback"]["id"]] = g["fallback"]
         for g in a["groups"]:
-            mark = {"kept": "KEPT", "unverified": "APPLIED, UNVERIFIED",
+            mark = {"kept": "KEPT", "unverified": "APPLIED, UNVERIFIED", "split": "FAILED, SPLIT AND RETRIED",
                     "rolled-back": "ROLLED BACK"}.get(g["outcome"], g["outcome"])
             L.append(f"### {g['group']} [{g['risk']}] {g['title']}: {mark}")
             L.append("")
@@ -132,8 +138,19 @@ def markdown(ev: dict) -> str:
             if g["outcome"] == "unverified":
                 L.append(f"- Applied but not verified: {g['reason']}. The steps above passed without exercising "
                          f"this change, so treat it as an unreviewed edit.")
-            if g["outcome"] == "rolled-back":
-                L.append(f"- Rolled back because {g['reason']}.")
+            if g["outcome"] == "split":
+                L.append(f"- Failed as a whole and was rolled back: {g['reason']}. Each retry below was applied "
+                         f"and verified on its own; only the ones that passed were kept.")
+                for t in g.get("retries", []):
+                    L.append(f"  - {t.get('group') or 'no attempt'}: {', '.join(t['members'])}: "
+                             f"{'rolled back' if t['outcome'] == 'rolled-back' else t['outcome']}"
+                             + (f" ({t['seconds']}s)" if t.get("seconds") is not None else ""))
+            if g["outcome"] == "rolled-back" and g.get("culprit"):
+                L.append(f"- Culprit: {', '.join(g['culprit'])}. This is the package whose upgrade fails "
+                         f"verification; the other members of the group were kept or tried separately.")
+            if g["outcome"] in ("rolled-back", "split"):
+                if g["outcome"] == "rolled-back":
+                    L.append(f"- Rolled back because {g['reason']}.")
                 bad = next((st for st in v.get("steps", []) if not st["ok"]), None)
                 if bad and bad.get("output"):
                     L += ["", "```text", bad["output"].strip()[-1200:], "```"]
@@ -185,7 +202,8 @@ def markdown(ev: dict) -> str:
           "reachability hint (15) and exposure from rollguard.json (10); no import path halves the total. "
           "Every change was made in a separate workspace, verified with the project's own tests, a container "
           "smoke check where a Dockerfile exists, and a behaviour diff where configured. Failed groups were rolled "
-          "back automatically. A group marked applied, unverified passed those steps without any of them "
+          "back automatically; a failed group of several packages was then retried in halves and one package at "
+          "a time, within a retry budget, keeping what passed and naming what failed. A group marked applied, unverified passed those steps without any of them "
           "exercising the changed file; it is not counted as kept. OpenVEX statements are in vex.openvex.json.", ""]
     return "\n".join(L)
 

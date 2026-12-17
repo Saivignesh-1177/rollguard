@@ -28,6 +28,8 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
     unverified: dict[str, str] = {}
     if apply_result is not None:
         for gr in apply_result.groups:
+            if gr.outcome == "split":
+                continue   # its members follow as their own retried groups, kept or rolled back
             for ch in gr.changes:
                 if gr.outcome in ("kept", "unverified"):
                     fixed[(ch["package"], ch["current"])] = (ch["target"], set(ch["remaining"]))

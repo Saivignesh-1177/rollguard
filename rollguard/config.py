@@ -25,6 +25,11 @@ DEFAULTS: dict = {
         "expect_status": 200,
         "timeout": 60,
     },
+    "retry": {                    # a group of several packages that fails is split and its members retried
+        "split": True,
+        "max_attempts": 8,        # verification runs spent on retries, per failed group
+        "max_seconds": 1800,      # no new retry starts after this many seconds, per failed group
+    },
     "behaviour_command": None,    # argv whose stdout is compared before and after each change
     "behaviour_must_match": False,
     "install_requirements": None, # requirements files to install, in this order; null: the first
