@@ -149,6 +149,18 @@ class FoldedSitesAreClaimed(Case):
         self.assertNotIn(("requirements-b.txt", "apkg", "1.2"),
                          [(c.source, c.package, c.target) for g in p.groups for c in g.changes])
 
+    def test_a_set_is_not_made_across_a_folded_file_and_one_never_installed_with_it(self):
+        # proves: the installed-together check looks at folded files too. lead is pinned in a and b (b folded
+        # into a's change); its fix needs plug moved in c, and b and c are never one install (x differs)
+        world = World(versions={"lead": ["1.0", "1.1"], "plug": ["1.2", "1.5"], "x": ["1.0", "2.0"]},
+                      requires={("lead", "1.1"): {"plug": ">=1.5"}}, advisories=[("lead", "1.1")])
+        p = self.plan(world, {"requirements-a.txt": "lead==1.0\n",
+                              "requirements-b.txt": "lead==1.0\nx==1.0\n",
+                              "requirements-c.txt": "plug==1.2\nx==2.0\n",
+                              "app.py": "import lead, plug, x\n"})
+        self.assertEqual([g for g in p.groups if g.coupled], [])
+        self.assertEqual([(c.package, c.target) for g in p.groups for c in g.changes], [("lead", "1.1")])
+
 
 if __name__ == "__main__":
     unittest.main()
