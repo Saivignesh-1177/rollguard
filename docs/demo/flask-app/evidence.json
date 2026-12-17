@@ -82,7 +82,7 @@
       "priority": "P2",
       "explanation": [
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 1.25% chance of exploitation activity in the next 30 days (higher than 70% of all scored CVEs), 2.2 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 1.25% chance of exploitation activity in the next 30 days (higher than 70% of all scored CVEs), 2.2 of 35 points.",
         "Reachability (imported): imported by first-party code at app.py:2, 15 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 57/100, P2: fix in this cycle."
@@ -136,7 +136,7 @@
       "priority": "P2",
       "explanation": [
         "Severity: CVSS base 8.8 (High) computed from CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H, 35 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.31% chance of exploitation activity in the next 30 days (higher than 25% of all scored CVEs), 0.5 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.31% chance of exploitation activity in the next 30 days (higher than 25% of all scored CVEs), 0.5 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 56/100, P2: fix in this cycle."
@@ -189,7 +189,7 @@
       "priority": "P2",
       "explanation": [
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 3.40% chance of exploitation activity in the next 30 days (higher than 89% of all scored CVEs), 5.9 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 3.40% chance of exploitation activity in the next 30 days (higher than 89% of all scored CVEs), 5.9 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 56/100, P2: fix in this cycle."
@@ -242,7 +242,7 @@
       "priority": "P2",
       "explanation": [
         "Severity: CVSS base 6.1 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:H/I:N/A:N, 24 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 2.97% chance of exploitation activity in the next 30 days (higher than 88% of all scored CVEs), 5.2 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 2.97% chance of exploitation activity in the next 30 days (higher than 88% of all scored CVEs), 5.2 of 35 points.",
         "Reachability (imported): imported by first-party code at app.py:3, 15 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 55/100, P2: fix in this cycle."
@@ -295,7 +295,7 @@
       "priority": "P2",
       "explanation": [
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 1.43% chance of exploitation activity in the next 30 days (higher than 74% of all scored CVEs), 2.5 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 1.43% chance of exploitation activity in the next 30 days (higher than 74% of all scored CVEs), 2.5 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 53/100, P2: fix in this cycle."
@@ -348,7 +348,7 @@
       "priority": "P2",
       "explanation": [
         "Severity: CVSS base 7.8 (High) computed from CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H, 31 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.52% chance of exploitation activity in the next 30 days (higher than 46% of all scored CVEs), 0.9 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.52% chance of exploitation activity in the next 30 days (higher than 46% of all scored CVEs), 0.9 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 52/100, P2: fix in this cycle."
@@ -402,7 +402,7 @@
       "priority": "P2",
       "explanation": [
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 1.09% chance of exploitation activity in the next 30 days (higher than 67% of all scored CVEs), 1.9 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 1.09% chance of exploitation activity in the next 30 days (higher than 67% of all scored CVEs), 1.9 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 52/100, P2: fix in this cycle."
@@ -455,7 +455,7 @@
       "priority": "P2",
       "explanation": [
         "Severity: CVSS base 5.6 (Medium) computed from CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:H/I:H/A:N, 22 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.34% chance of exploitation activity in the next 30 days (higher than 29% of all scored CVEs), 0.6 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.34% chance of exploitation activity in the next 30 days (higher than 29% of all scored CVEs), 0.6 of 35 points.",
         "Reachability (imported): imported by first-party code at app.py:3, 15 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 48/100, P2: fix in this cycle."
@@ -508,7 +508,7 @@
       "priority": "P2",
       "explanation": [
         "Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:N/A:N, 21 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 1.02% chance of exploitation activity in the next 30 days (higher than 65% of all scored CVEs), 1.8 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 1.02% chance of exploitation activity in the next 30 days (higher than 65% of all scored CVEs), 1.8 of 35 points.",
         "Reachability (imported): imported by first-party code at app.py:3, 15 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 48/100, P2: fix in this cycle."
@@ -561,7 +561,7 @@
       "priority": "P2",
       "explanation": [
         "Severity: CVSS base 5.7 (Medium) computed from CVSS:3.1/AV:A/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H, 23 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 1.29% chance of exploitation activity in the next 30 days (higher than 71% of all scored CVEs), 2.3 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 1.29% chance of exploitation activity in the next 30 days (higher than 71% of all scored CVEs), 2.3 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 45/100, P2: fix in this cycle."
@@ -615,7 +615,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: CVSS base 4.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N, 17 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.40% chance of exploitation activity in the next 30 days (higher than 37% of all scored CVEs), 0.7 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.40% chance of exploitation activity in the next 30 days (higher than 37% of all scored CVEs), 0.7 of 35 points.",
         "Reachability (imported): imported by first-party code at app.py:2, 15 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 43/100, P3: schedule."
@@ -668,7 +668,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: CVSS base 5.4 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N, 22 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.89% chance of exploitation activity in the next 30 days (higher than 61% of all scored CVEs), 1.6 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.89% chance of exploitation activity in the next 30 days (higher than 61% of all scored CVEs), 1.6 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 43/100, P3: schedule."
@@ -721,7 +721,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: CVSS base 5.4 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N, 22 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.98% chance of exploitation activity in the next 30 days (higher than 63% of all scored CVEs), 1.7 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.98% chance of exploitation activity in the next 30 days (higher than 63% of all scored CVEs), 1.7 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 43/100, P3: schedule."
@@ -774,7 +774,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: advisory label MODERATE (CVSS 4.0 vector present, not scored in phase 1), treated as 5.5 (Medium), 22 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.51% chance of exploitation activity in the next 30 days (higher than 45% of all scored CVEs), 0.9 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.51% chance of exploitation activity in the next 30 days (higher than 45% of all scored CVEs), 0.9 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 43/100, P3: schedule."
@@ -827,7 +827,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: CVSS base 4.4 (Medium) computed from CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:N/I:H/A:N, 18 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.31% chance of exploitation activity in the next 30 days (higher than 25% of all scored CVEs), 0.5 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.31% chance of exploitation activity in the next 30 days (higher than 25% of all scored CVEs), 0.5 of 35 points.",
         "Reachability (imported): imported by first-party code at app.py:3, 15 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 43/100, P3: schedule."
@@ -880,7 +880,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: advisory label MODERATE (CVSS 4.0 vector present, not scored in phase 1), treated as 5.5 (Medium), 22 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.78% chance of exploitation activity in the next 30 days (higher than 57% of all scored CVEs), 1.4 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.78% chance of exploitation activity in the next 30 days (higher than 57% of all scored CVEs), 1.4 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 43/100, P3: schedule."
@@ -933,7 +933,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: advisory label MODERATE (CVSS 4.0 vector present, not scored in phase 1), treated as 5.5 (Medium), 22 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.55% chance of exploitation activity in the next 30 days (higher than 47% of all scored CVEs), 1.0 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.55% chance of exploitation activity in the next 30 days (higher than 47% of all scored CVEs), 1.0 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 43/100, P3: schedule."
@@ -986,7 +986,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: advisory label MODERATE (CVSS 4.0 vector present, not scored in phase 1), treated as 5.5 (Medium), 22 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.37% chance of exploitation activity in the next 30 days (higher than 33% of all scored CVEs), 0.6 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.37% chance of exploitation activity in the next 30 days (higher than 33% of all scored CVEs), 0.6 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 43/100, P3: schedule."
@@ -1039,7 +1039,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L, 21 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.47% chance of exploitation activity in the next 30 days (higher than 43% of all scored CVEs), 0.8 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.47% chance of exploitation activity in the next 30 days (higher than 43% of all scored CVEs), 0.8 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 42/100, P3: schedule."
@@ -1092,7 +1092,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L, 21 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.62% chance of exploitation activity in the next 30 days (higher than 51% of all scored CVEs), 1.1 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.62% chance of exploitation activity in the next 30 days (higher than 51% of all scored CVEs), 1.1 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 42/100, P3: schedule."
@@ -1145,7 +1145,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: CVSS base 2.6 (Low) computed from CVSS:3.1/AV:A/AC:H/PR:N/UI:R/S:U/C:N/I:L/A:N, 10 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.52% chance of exploitation activity in the next 30 days (higher than 46% of all scored CVEs), 0.9 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.52% chance of exploitation activity in the next 30 days (higher than 46% of all scored CVEs), 0.9 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 31/100, P3: schedule."
@@ -1195,7 +1195,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 9.1 (Critical) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N, 36 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.27% chance of exploitation activity in the next 30 days (higher than 20% of all scored CVEs), 0.5 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.27% chance of exploitation activity in the next 30 days (higher than 20% of all scored CVEs), 0.5 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -1289,7 +1289,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 7.4 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 1.35% chance of exploitation activity in the next 30 days (higher than 73% of all scored CVEs), 2.4 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 1.35% chance of exploitation activity in the next 30 days (higher than 73% of all scored CVEs), 2.4 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -1340,7 +1340,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 7.4 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.16% chance of exploitation activity in the next 30 days (higher than 5% of all scored CVEs), 0.3 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.16% chance of exploitation activity in the next 30 days (higher than 5% of all scored CVEs), 0.3 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -1391,7 +1391,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.29% chance of exploitation activity in the next 30 days (higher than 24% of all scored CVEs), 0.5 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.29% chance of exploitation activity in the next 30 days (higher than 24% of all scored CVEs), 0.5 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -1442,7 +1442,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 7.4 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.43% chance of exploitation activity in the next 30 days (higher than 39% of all scored CVEs), 0.7 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.43% chance of exploitation activity in the next 30 days (higher than 39% of all scored CVEs), 0.7 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -1492,7 +1492,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 7.0 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:H, 28 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.19% chance of exploitation activity in the next 30 days (higher than 10% of all scored CVEs), 0.3 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.19% chance of exploitation activity in the next 30 days (higher than 10% of all scored CVEs), 0.3 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -1541,7 +1541,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L, 21 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.43% chance of exploitation activity in the next 30 days (higher than 39% of all scored CVEs), 0.7 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.43% chance of exploitation activity in the next 30 days (higher than 39% of all scored CVEs), 0.7 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -1592,7 +1592,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 4.8 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N, 19 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.22% chance of exploitation activity in the next 30 days (higher than 14% of all scored CVEs), 0.4 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.22% chance of exploitation activity in the next 30 days (higher than 14% of all scored CVEs), 0.4 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -1643,7 +1643,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 4.4 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:N/A:H, 18 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.21% chance of exploitation activity in the next 30 days (higher than 12% of all scored CVEs), 0.4 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.21% chance of exploitation activity in the next 30 days (higher than 12% of all scored CVEs), 0.4 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -1694,7 +1694,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 4.2 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:N, 17 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.21% chance of exploitation activity in the next 30 days (higher than 12% of all scored CVEs), 0.4 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.21% chance of exploitation activity in the next 30 days (higher than 12% of all scored CVEs), 0.4 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -1745,7 +1745,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 3.7 (Low) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L, 15 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.40% chance of exploitation activity in the next 30 days (higher than 36% of all scored CVEs), 0.7 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.40% chance of exploitation activity in the next 30 days (higher than 36% of all scored CVEs), 0.7 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -2266,7 +2266,7 @@
       "priority": "P2",
       "explanation": [
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 3.40% chance of exploitation activity in the next 30 days (higher than 89% of all scored CVEs), 5.9 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 3.40% chance of exploitation activity in the next 30 days (higher than 89% of all scored CVEs), 5.9 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 56/100, P2: fix in this cycle."
@@ -2320,7 +2320,7 @@
       "priority": "P2",
       "explanation": [
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 1.09% chance of exploitation activity in the next 30 days (higher than 67% of all scored CVEs), 1.9 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 1.09% chance of exploitation activity in the next 30 days (higher than 67% of all scored CVEs), 1.9 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 52/100, P2: fix in this cycle."
@@ -2373,7 +2373,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: CVSS base 4.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:N, 17 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.40% chance of exploitation activity in the next 30 days (higher than 37% of all scored CVEs), 0.7 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.40% chance of exploitation activity in the next 30 days (higher than 37% of all scored CVEs), 0.7 of 35 points.",
         "Reachability (imported): imported by first-party code at app.py:2, 15 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 43/100, P3: schedule."
@@ -2426,7 +2426,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: advisory label MODERATE (CVSS 4.0 vector present, not scored in phase 1), treated as 5.5 (Medium), 22 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.78% chance of exploitation activity in the next 30 days (higher than 57% of all scored CVEs), 1.4 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.78% chance of exploitation activity in the next 30 days (higher than 57% of all scored CVEs), 1.4 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 43/100, P3: schedule."
@@ -2479,7 +2479,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: advisory label MODERATE (CVSS 4.0 vector present, not scored in phase 1), treated as 5.5 (Medium), 22 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.55% chance of exploitation activity in the next 30 days (higher than 47% of all scored CVEs), 1.0 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.55% chance of exploitation activity in the next 30 days (higher than 47% of all scored CVEs), 1.0 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 43/100, P3: schedule."
@@ -2532,7 +2532,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: advisory label MODERATE (CVSS 4.0 vector present, not scored in phase 1), treated as 5.5 (Medium), 22 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.37% chance of exploitation activity in the next 30 days (higher than 33% of all scored CVEs), 0.6 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.37% chance of exploitation activity in the next 30 days (higher than 33% of all scored CVEs), 0.6 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 43/100, P3: schedule."
@@ -2585,7 +2585,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L, 21 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.47% chance of exploitation activity in the next 30 days (higher than 43% of all scored CVEs), 0.8 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.47% chance of exploitation activity in the next 30 days (higher than 43% of all scored CVEs), 0.8 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 42/100, P3: schedule."
@@ -2638,7 +2638,7 @@
       "priority": "P3",
       "explanation": [
         "Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L, 21 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.62% chance of exploitation activity in the next 30 days (higher than 51% of all scored CVEs), 1.1 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.62% chance of exploitation activity in the next 30 days (higher than 51% of all scored CVEs), 1.1 of 35 points.",
         "Reachability (indirect): not imported directly, but its dependent 'flask' is imported at app.py:2, 10 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Total 42/100, P3: schedule."
@@ -2688,7 +2688,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 9.1 (Critical) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N, 36 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.27% chance of exploitation activity in the next 30 days (higher than 20% of all scored CVEs), 0.5 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.27% chance of exploitation activity in the next 30 days (higher than 20% of all scored CVEs), 0.5 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -2782,7 +2782,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 7.4 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 1.35% chance of exploitation activity in the next 30 days (higher than 73% of all scored CVEs), 2.4 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 1.35% chance of exploitation activity in the next 30 days (higher than 73% of all scored CVEs), 2.4 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -2833,7 +2833,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 7.4 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.16% chance of exploitation activity in the next 30 days (higher than 5% of all scored CVEs), 0.3 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.16% chance of exploitation activity in the next 30 days (higher than 5% of all scored CVEs), 0.3 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -2884,7 +2884,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 7.5 (High) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.29% chance of exploitation activity in the next 30 days (higher than 24% of all scored CVEs), 0.5 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.29% chance of exploitation activity in the next 30 days (higher than 24% of all scored CVEs), 0.5 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -2935,7 +2935,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 7.4 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N, 30 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.43% chance of exploitation activity in the next 30 days (higher than 39% of all scored CVEs), 0.7 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.43% chance of exploitation activity in the next 30 days (higher than 39% of all scored CVEs), 0.7 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -2985,7 +2985,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 7.0 (High) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:H, 28 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.19% chance of exploitation activity in the next 30 days (higher than 10% of all scored CVEs), 0.3 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.19% chance of exploitation activity in the next 30 days (higher than 10% of all scored CVEs), 0.3 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -3034,7 +3034,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 5.3 (Medium) computed from CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L, 21 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.43% chance of exploitation activity in the next 30 days (higher than 39% of all scored CVEs), 0.7 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.43% chance of exploitation activity in the next 30 days (higher than 39% of all scored CVEs), 0.7 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -3085,7 +3085,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 4.8 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N, 19 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.22% chance of exploitation activity in the next 30 days (higher than 14% of all scored CVEs), 0.4 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.22% chance of exploitation activity in the next 30 days (higher than 14% of all scored CVEs), 0.4 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -3136,7 +3136,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 4.4 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:N/A:H, 18 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.21% chance of exploitation activity in the next 30 days (higher than 12% of all scored CVEs), 0.4 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.21% chance of exploitation activity in the next 30 days (higher than 12% of all scored CVEs), 0.4 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -3187,7 +3187,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 4.2 (Medium) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:N, 17 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.21% chance of exploitation activity in the next 30 days (higher than 12% of all scored CVEs), 0.4 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.21% chance of exploitation activity in the next 30 days (higher than 12% of all scored CVEs), 0.4 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
@@ -3238,7 +3238,7 @@
       "priority": "P4",
       "explanation": [
         "Severity: CVSS base 3.7 (Low) computed from CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L, 15 of 40 points.",
-        "Exploitation: not in CISA KEV. EPSS gives a 0.40% chance of exploitation activity in the next 30 days (higher than 36% of all scored CVEs), 0.7 of 35 points.",
+        "Exploitation: not in CISA KEV. FIRST EPSS (score date 2026-12-07) gives a 0.40% chance of exploitation activity in the next 30 days (higher than 36% of all scored CVEs), 0.7 of 35 points.",
         "Reachability (not-imported): no import in 2 first-party source files and no imported package depends on it, 0 of 15 points.",
         "Exposure: rollguard.json marks this service internet-facing, 10 of 10 points.",
         "Halved because no import path was found.",
