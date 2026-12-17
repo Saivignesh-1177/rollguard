@@ -76,7 +76,8 @@ def score_finding(f: Finding) -> Finding:
                    f"{' (used in ransomware campaigns)' if f.kev.get('knownRansomwareCampaignUse') == 'Known' else ''}, 35 of 35 points.")
     elif f.epss:
         exp_pts = 35 * min(1.0, f.epss["epss"] * 5)
-        why.append(f"Exploitation: not in CISA KEV. EPSS gives a {f.epss['epss'] * 100:.2f}% chance of exploitation "
+        why.append(f"Exploitation: not in CISA KEV. FIRST EPSS (score date {f.epss.get('date') or 'not recorded'}) "
+                   f"gives a {f.epss['epss'] * 100:.2f}% chance of exploitation "
                    f"activity in the next 30 days (higher than {f.epss['percentile'] * 100:.0f}% of all scored CVEs), "
                    f"{exp_pts:.1f} of 35 points.")
     else:

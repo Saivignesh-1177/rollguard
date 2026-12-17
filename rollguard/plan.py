@@ -760,7 +760,10 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
         leads.pop(id(ch), None)
         fb = next((f for c, f, _ in risky if c is ch), None)
         risky[:] = [r for r in risky if r[0] is not ch]
-        return ch if keep_low and was_low else fb
+        if keep_low and was_low:
+            ch.reason = ch.reason.split("; expect a conflict at install")[0]   # written while it shared an install
+            return ch
+        return fb
 
     def companion(comp, target: str, why: str) -> Change:
         recs = scan.advisories.get(f"PyPI|{comp.name}", [])
@@ -796,9 +799,6 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
             defer(blocker)
             continue
         others = {n: m for n, m in moves.items() if n != me}
-        if not others:
-            defer("no other pin has to move, yet no version fits the constraints")
-            continue
         # a companion that already has its own, higher planned target keeps that target when the set still holds
         for n, m in list(others.items()):
             own = [planned_for(c) for c in pins[n] if c.version in m.current]
@@ -806,11 +806,42 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
             if higher:
                 best = max(higher, key=versions.sort_key("PyPI"))
                 again, _ = coupgrade.solve(fetcher, {**pin_versions, n: {best}}, name, target, max_set, extra)
-                if again is not None and n not in again:
+                if again is not None and n not in again and len({me, *others, *again}) <= max_set:
                     m.target = best
                     for k, v in again.items():
                         if k != me and k not in others:
                             others[k] = v
+        # The solver read what each pin requires at its current version. A pin with its own planned change is
+        # about to be somewhere else, so the fix is checked once more against the versions the plan moves to.
+        # shortcut: one more pass, not repeated until nothing changes; loop it if a trial shows a chain of these
+        # Only a low planned change counts as where a pin is going: a major may be rolled back to its fallback,
+        # and a fix must not be tied to it or given up for it.
+        def after(c) -> str:
+            m, own = others.get(normalize_pypi(c.name)), planned_for(c)
+            settled = own is not None and not any(own is r[0] for r in risky)
+            return m.target if m and c.version in m.current else own.target if settled else c.version
+        view = {n: pin_versions[n] if n == me else {after(c) for c in cs} for n, cs in pins.items()}
+        again, blocker = (moves, "") if view == pin_versions else coupgrade.solve(fetcher, view, name, target, max_set, extra)
+        wider = dict(others)
+        for n, m in (again or {}).items():
+            real = {c.version for c in pins.get(n, ()) if after(c) in m.current}
+            if n == me or not real:
+                continue
+            first = others.get(n)
+            wider[n] = coupgrade.Move(n, m.target, (first.current if first else set()) | real, first.why if first else m.why)
+        if again is not None and len(wider) + 1 > max_set:   # each solve counted only its own moves
+            again, blocker = None, f"more than {max_set} pins would have to move together ({', '.join(sorted([me, *wider]))})"
+        if again is None:
+            clash = f"with the other planned upgrades in place, {name} {target} does not fit: {blocker}"
+            if it["kind"] == "blocked":
+                defer(clash)
+                continue
+            lead.reason += f"; expect a conflict at install: {clash}"   # still planned, with what it needs itself
+        else:
+            others = wider
+        if not others:
+            defer("no other pin has to move, yet no version fits the constraints")
+            continue
         if it["kind"] == "planned" and any(lead is r[0] for r in risky) and all(
                 (own := planned_for(c)) is not None and any(own is r[0] for r in risky)
                 and versions.compare("PyPI", own.target, m.target) >= 0
