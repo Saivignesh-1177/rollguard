@@ -679,8 +679,12 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
                 return ch
         return None
 
-    def take_out(ch) -> "Change | None":
-        """Remove a planned change from its own group; returns its fallback when it had one."""
+    def take_out(ch, keep_low: bool = False) -> "Change | None":
+        """Remove a planned change from its own group; returns its fallback when it had one.
+
+        keep_low: a companion's own low change still fixes on its own if the set fails, so it is its fallback.
+        """
+        was_low = any(x is ch for chs in low.values() for x in chs)
         for src in list(low):
             low[src] = [x for x in low[src] if x is not ch]
             if not low[src]:
@@ -688,7 +692,7 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
         leads.pop(id(ch), None)
         fb = next((f for c, f, _ in risky if c is ch), None)
         risky[:] = [r for r in risky if r[0] is not ch]
-        return fb
+        return ch if keep_low and was_low else fb
 
     def companion(comp, target: str, why: str) -> Change:
         recs = scan.advisories.get(f"PyPI|{comp.name}", [])
@@ -785,7 +789,7 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
             mine = next((c for c in pins[normalize_pypi(ch.package)] if (c.source, c.version) == (ch.source, ch.current)), None)
             old = planned_for(mine) if mine else None
             if old is not None:
-                fallback.append(take_out(old))
+                fallback.append(take_out(old, keep_low=True))
         fallback = [fb for fb in fallback if fb is not None]
         for n in [me, *others]:
             claimed[n] = len(out)

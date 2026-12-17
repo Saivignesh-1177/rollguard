@@ -153,6 +153,16 @@ class TargetNeedsANewerPin(Case):
         self.assertIn("coupled: webclient 3.14.4 requires urlkit<2.0,>=1.17.0", co.title)
         self.assertIn("moves with the fix it is coupled to", co.changes[1].reason)
 
+    def test_a_companion_that_had_its_own_fix_keeps_it_as_the_fallback(self):
+        world = World(self.WORLD.versions, self.WORLD.requires,
+                      self.WORLD.adv + [("urlkit", "1.16.0")])
+        p = self.plan(world, self.FILES)
+        co = next(g for g in p.groups if g.coupled)
+        self.assertEqual([(c.package, c.target) for c in co.changes], [("webclient", "3.14.4"), ("urlkit", "1.17.0")])
+        self.assertIsNotNone(co.fallback)        # if the set fails, urlkit's own fix is still tried
+        self.assertEqual([(c.package, c.target) for c in co.fallback.changes], [("urlkit", "1.16.0")])
+        self.assertNotIn("urlkit", [c.package for g in p.groups if not g.coupled for c in g.changes])
+
     def test_a_pass_failing_after_it_took_a_change_out_puts_it_back(self):
         real = plan.co_upgrade
 
