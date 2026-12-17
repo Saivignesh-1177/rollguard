@@ -138,6 +138,15 @@ class WithoutALock(Case):
         self.assertEqual(new[6], 'docs = ["docgen==1.1.0"]')
         self.assertEqual([i for i, (a, b) in enumerate(zip(old, new)) if a != b], [6, 10, 17])   # nothing else moved
 
+    def test_a_major_of_a_group_pin_takes_the_dev_major_lane(self):
+        # proves a development group counts as development-only: its unimported pin is the lane's subject
+        with mock.patch.dict(VERSIONS, {"runner": ["8.4.2", "9.0.3"]}), \
+                mock.patch.dict("rollguard.reach.PY_IMPORT_NAMES", {"runner": ["runner"]}):
+            p = self.plan({"pyproject.toml": PYPROJECT, "app.py": "import webkit\n"}, dev_major=True)
+        g = next(g for g in p.groups if any(c.package == "runner" for c in g.changes))
+        self.assertEqual(g.kind, "dev-major", plan.plan_text(p))
+        self.assertIn('+    "runner==9.0.3",  # test runner', g.diff)
+
 
 class NextToAUvLock(Case):
     def test_the_group_pin_is_edited_in_the_same_step_as_the_lock(self):
@@ -151,12 +160,14 @@ class NextToAUvLock(Case):
         self.assertEqual(list(files), ["pyproject.toml"])          # the lock itself is rewritten by uv, never by hand
         self.assertIn('    "runner==8.4.3",  # test runner\n', files["pyproject.toml"])
 
-    def test_a_major_in_the_dev_major_lane_edits_the_group_pin_too(self):
+    def test_a_major_edits_the_group_pin_too_and_stays_out_of_the_lane(self):
+        # uv.lock does not say which entries are for development only, so the package is never shown unused: an
+        # ordinary risky group, even with the lane on
         with mock.patch.dict(VERSIONS, {"runner": ["8.4.2", "9.0.3"]}):
             p = self.plan({"pyproject.toml": PYPROJECT, "uv.lock": UV_LOCK, "app.py": "import webkit\n"},
                           dev_major=True)
         g = next(g for g in p.groups if any(c.package == "runner" for c in g.changes))
-        self.assertEqual(g.kind, "dev-major")
+        self.assertEqual((g.kind, g.risk), ("deps", "risky"))
         self.assertEqual(g.changes[0].also, [{"source": "pyproject.toml", "line": 11}])
         self.assertIn('+    "runner==9.0.3",  # test runner', g.diff)
 
