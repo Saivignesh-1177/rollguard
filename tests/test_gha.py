@@ -60,7 +60,7 @@ class ActionMain(unittest.TestCase):
         code, out, summary, _ = run_action({"ROLLGUARD_MODE": "plan", "ROLLGUARD_PATHS": f"{EX / 'flask-app'}\n{EX / 'express-app'}"})
         self.assertEqual(code, 0)
         self.assertEqual(out["findings"], "56")
-        self.assertEqual(out["groups-planned"], "4")
+        self.assertEqual(out["groups-planned"], "5")      # flask-app 3 (the pyjwt major is planned), express-app 2
         self.assertEqual(out["highest-priority"], "P1")
         self.assertEqual(out["branches"], "0")
         self.assertIn("## Rollguard plan", summary)

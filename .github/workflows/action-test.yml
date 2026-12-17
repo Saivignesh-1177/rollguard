@@ -34,7 +34,7 @@ jobs:
           REPORT_DIR: ${{ steps.rollguard.outputs.report-dir }}
         run: |
           test "$FINDINGS" = "56"
-          test "$GROUPS" = "4"
+          test "$GROUPS" = "5"
           test "$TOP" = "P1"
           test -f "$REPORT_DIR/summary.md"
           test -f "$REPORT_DIR/examples-flask-app/report.md"
@@ -73,16 +73,16 @@ jobs:
           offline: true
           cache: tests/fixtures/cache
           no-docker: true
-      - name: Two groups kept, the Flask 3 major rolled back, no pull request
+      - name: Three groups kept, the Flask 3 major rolled back, no pull request
         env:
           KEPT: ${{ steps.rollguard.outputs.groups-kept }}
           ROLLED: ${{ steps.rollguard.outputs.groups-rolled-back }}
           FIXED: ${{ steps.rollguard.outputs.findings-fixed }}
           URLS: ${{ steps.rollguard.outputs.pull-request-urls }}
         run: |
-          test "$KEPT" = "2"
+          test "$KEPT" = "3"
           test "$ROLLED" = "1"
-          test "$FIXED" = "13"
+          test "$FIXED" = "25"
           test -z "$URLS"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

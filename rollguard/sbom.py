@@ -86,6 +86,10 @@ def normalize_pypi(name: str) -> str:
 _REQ = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*([^;#]*)")
 
 
+# a requirements file named for development work: requirements-dev.txt, dev-requirements.txt, requirements/test.txt
+_DEV_REQS = re.compile(r"(?:^|[-_.])(?:dev|develop|development|tests?|testing|lint|ci|typing)(?:[-_.]|$)", re.I)
+
+
 def parse_requirements(path: Path, root: Path, seen: set | None = None) -> list[Component]:
     seen = seen if seen is not None else set()
     if path.resolve() in seen or not path.exists():
@@ -108,7 +112,7 @@ def parse_requirements(path: Path, root: Path, seen: set | None = None) -> list[
         name, spec = m.group(1), m.group(3).strip()
         pin = re.fullmatch(r"===?\s*([^\s,*]+)", spec)
         out.append(Component(name=name, version=pin.group(1) if pin else None, ecosystem="PyPI",
-                             source=rel, spec=spec, line=i))
+                             source=rel, spec=spec, line=i, dev=bool(_DEV_REQS.search(path.stem))))
     return out
 
 
@@ -532,6 +536,7 @@ def fold_pyproject_pins(comps: list[Component]) -> list[Component]:
             twin = reqs.get((Path(c.source).parent.as_posix(), normalize_pypi(c.name), c.version))
             if twin is not None:
                 twin.also_declared.append({"source": c.source, "line": c.line})
+                twin.dev = twin.dev and c.dev    # one runtime declaration makes it a runtime dependency
                 continue
         out.append(c)
     return out
