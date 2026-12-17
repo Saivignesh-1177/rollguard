@@ -43,7 +43,8 @@ def run_one(mode: str, path: str, out_dir: Path, extra: list[str]) -> dict:
             "apply": ["apply", path, "--out-dir", str(out_dir)]}[mode] + extra
     res = {"path": path, "report_dir": str(out_dir), "exit": 0, "error": "", "evidence": None}
     try:
-        res["exit"] = cli.main(argv)
+        a = cli.build_parser().parse_args(argv)    # not cli.main, which prints a settings error and drops it
+        res["exit"] = a.fn(a)
     except SystemExit as e:                      # argparse or a deliberate exit
         res["exit"], res["error"] = (e.code if isinstance(e.code, int) else 1), "rollguard exited early"
     except Exception as e:                       # a failure of rollguard itself; report it, keep going
