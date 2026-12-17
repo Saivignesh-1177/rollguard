@@ -320,12 +320,14 @@ this fits are test runners and build tools: virtualenv, pytest, pip.
 
 How often that verdict comes up depends on what the scan can read. In the
 field trial of 2026-12-17 (20 open source projects, 508 advisories, workflow
-run 50046335944, commit dd36114) the scan called 1 advisory not
-imported and 347 `unknown`, and no advisory was deferred by this policy. The
-trial scans a fresh checkout with nothing installed, so the import names of
-most packages were not known, and an unknown name never becomes "unused".
-Scan a project with its virtual environment in place and more packages get a
-verdict.
+run 50072337834, commit 0d7696f) 160 advisories were in packages the code
+reaches, 348 came out `unknown` and none came out not imported, so this
+policy deferred nothing. Of the 348, 256 are in packages that a string or a
+run file names, or that such a package pulls in; 250 of the 348 are in one
+project, whose npm build tools bring in a large tree. The other 92 are in
+packages whose import names were not known, because the trial scans a fresh
+checkout with nothing installed. Scan a project with its virtual environment
+in place and those can get a verdict.
 
 `rollguard apply . --dev-major`, or `"policy": {"dev_major": true}` in
 rollguard.json, plans each of those majors in place of deferring it, as its
