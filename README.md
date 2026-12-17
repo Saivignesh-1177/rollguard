@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 239 tests` ... `OK` | 8 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 241 tests` ... `OK` | 8 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -571,7 +571,7 @@ project is a sub-project: a frontend below a Python backend, a second package
 in a Node repository. Each one is planned on its own (direct bumps per lock,
 and one `overrides` group per lock for transitive packages), and when a group
 edits its `package.json` apply now does what was missing in the field trial,
-where 243 advisories stayed open because the lock was never regenerated:
+where a frontend's advisories stayed open because its lock was never regenerated:
 
 1. `npm install --package-lock-only --ignore-scripts --no-audit --no-fund`
    runs in the sub-project directory. It rewrites the lock from the edited
@@ -602,8 +602,8 @@ The default scan scope still applies: a sub-project under `examples/`,
 the headline number is not mistaken for the whole tree, a scan now counts the
 advisories in the directories it left out (inventory and OSV matching only,
 nothing is scored or planned) and the report's "Scan scope" section shows
-them per directory: "These directories hold 243 advisories that the headline
-number of 37 findings does not include". `"scan": {"count_excluded": false}`
+them per directory: "These directories hold N advisories that the headline
+number of M findings does not include". `"scan": {"count_excluded": false}`
 skips that count.
 
 ## Use it in CI
@@ -679,7 +679,7 @@ clears them, and why that one was not chosen.
 
 ```text
    protobuf 3.20.1 -> 3.20.3 (patch); clears 3, leaves 1
-      partial fix: 3.20.3 still has GHSA-xxxx; the next version that clears it is 5.29.5
+      partial fix: 3.20.3 still has <advisory id>; the next version that clears it is 5.29.5
       (major from 3.20.1); not chosen because it is a major upgrade, which is planned as
       its own risky group or deferred by policy
 ```
@@ -697,7 +697,7 @@ declares. If poetry fails or leaves the package below the target, the group
 is rolled back. A fix that needs a major upgrade is deferred with the reason:
 `poetry update` does not leave a caret constraint, so raise the constraint
 yourself. Rollguard's install step does not read `poetry.lock`, so the group
-is applied, unverified unless your `test_command` runs poetry (for example
+is applied, unverified unless your `test_command` runs `poetry install` or `poetry sync` (for example
 `["bash", "-c", "poetry install && poetry run pytest"]`). Without poetry the
 entry is deferred with the command to run.
 
@@ -731,7 +731,7 @@ uv` and a larger `retries` budget; `trials/candidates.yml` documents each.
 python -m unittest -v
 ```
 
-239 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+No network needed (the count is in the rerun table above, with its date): version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses

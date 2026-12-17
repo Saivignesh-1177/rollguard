@@ -79,6 +79,18 @@ class Categorize(unittest.TestCase):
         self.assertEqual(sum(cat[k] for k, _ in report.CATEGORIES), 11)
 
 
+    def test_an_advisory_that_follows_the_package_to_its_new_version_is_not_fixed(self):
+        ev = evidence()                              # half 3.20.1 -> 3.20.3 was kept; the rescan reports A-9 on 3.20.3
+        ev["residual_findings"] = [dict(f, version="3.20.3") if f["id"] == "A-9" else f for f in ev["residual_findings"]]
+        cat, _ = run_trial.categorize(ev)
+        self.assertEqual((cat["fixed"], cat["partial"]), (3, 1))
+        self.assertEqual(cat["fixed"], ev["summary"]["findings_fixed"])
+        ev["apply"]["groups"][-1]["changes"][0]["remaining"] = []      # even when the plan did not foresee it
+        cat, _ = run_trial.categorize(ev)
+        self.assertEqual((cat["fixed"], cat["partial"]), (3, 1))
+        self.assertEqual(sum(cat[k] for k, _ in report.CATEGORIES), cat["advisories"])
+
+
 def result(repo, ev):
     cat, culprits = run_trial.categorize(ev)
     return {"repo": repo, "commit": "abc", "scan": {"findings": cat["advisories"]}, "categories": cat, "culprits": culprits,
@@ -179,7 +191,7 @@ class OptIns(unittest.TestCase):
         self.assertEqual(cfg["retry"], {"max_attempts": 12})
         row = report.matrix([c])[0]
         self.assertEqual((row["include"], row["dev_major"], row["tools"], row["retries"]),
-                         ("examples/react-spa/frontend web", "true", "uv", "12"))
+                         ("examples/react-spa/frontend web", "true", "uv==0.13.17", "12"))
 
     def test_values_that_could_reach_a_shell_or_leave_the_checkout_are_rejected(self):
         for bad in ("    include: ../other", "    include: /etc", "    include: a;id", "    dev_major: yes",
@@ -198,7 +210,8 @@ class OptIns(unittest.TestCase):
         wf = (ROOT / ".github" / "workflows" / "trials.yml").read_text(encoding="utf-8")
         self.assertIn("if: ${{ matrix.candidate.tools != '' }}", wf)
         self.assertIn("run: python -m pip install -q $TOOLS", wf)
-        self.assertEqual(report.TOOLS, {"uv", "poetry"})
+        self.assertEqual(set(report.TOOLS), {"uv", "poetry"})
+        self.assertTrue(all(v.count(".") == 2 for v in report.TOOLS.values()))   # pinned, not "latest"
 
 
 if __name__ == "__main__":
