@@ -101,9 +101,12 @@ TRANSITIVE_MAJOR = ("transitive-major lane: a package the project does not decla
                     "every package that pulls it in, outside the range they declare, so a parent written for the old "
                     "major can break. It is planned only on request (policy.transitive_major or --transitive-major), "
                     "in its own risky group per package.json. npm regenerates the lock with scripts disabled and has "
-                    "to accept the override; the root project's tests, or the sub-project's configured test command, "
-                    "then decide. A failure rolls the group back, and without a command that exercises the lock it "
-                    "is reported as applied, unverified")
+                    "to accept the override, and no copy may stay at another version; the root project's install and "
+                    "tests, or the sub-project's configured test command, then decide. A failure rolls the group "
+                    "back, and if no test command runs it is reported as applied, unverified")
+
+# why_not of a partial fix, and part of a deferral reason, when nothing was looked up; trials/run_trial.py reads it
+UNREAD = "the registry's version list was not available, so it is not known whether a later version clears them"
 
 
 # ------------------------------------------------------------------ version selection
@@ -156,12 +159,13 @@ def partial_fix(eco: str, name: str, current: str, target: str, recs: list[dict]
     """For a target that leaves advisories open: the next version that clears them, and why it was not chosen.
 
     {"next_version": lowest version newer than `target` that no advisory covers, or "" when none is
-    published; "bump": its jump from the current version; "why_not": the reason in words}.
+    known; "bump": its jump from the current version; "why_not": the reason in words}.
     """
     free = choose_target(eco, name, target, recs, published, [])
     nxt = free["full"]
     if not nxt:
-        return {"next_version": "", "bump": "", "why_not": "no published version clears them yet"}
+        nxt, why = passed_over(eco, name, target, recs, published)
+        return {"next_version": nxt, "bump": versions.bump_kind(eco, current, nxt) if nxt else "", "why_not": why}
     bump = versions.bump_kind(eco, current, nxt)
     if not _ok_constraints(eco, nxt, specs):
         held = [n for n in notes if n] or ["a constraint in rollguard.json"]
@@ -171,6 +175,19 @@ def partial_fix(eco: str, name: str, current: str, target: str, recs: list[dict]
     else:
         why = "it was not selected by the planner"
     return {"next_version": nxt, "bump": bump, "why_not": why}
+
+
+def passed_over(eco: str, name: str, current: str, recs: list[dict], published: list[str] | None) -> tuple[str, str]:
+    """The lowest version newer than `current` that clears the advisories but that choose_target never
+    offers, and why. ("", why) when no such version is known."""
+    known = {v for r in recs for v in osv.fixed_versions(r, eco, name)} | set(published or [])
+    clear = sorted((v for v in known if versions.compare(eco, v, current) > 0 and not _affecting(recs, eco, name, v)
+                    and (versions.is_prerelease(eco, v) or (published is not None and v not in published))),
+                   key=versions.sort_key(eco))
+    if clear:
+        return clear[0], ("it is a prerelease" if versions.is_prerelease(eco, clear[0]) else
+                          "the registry does not list it, or marks it deprecated or yanked")
+    return "", UNREAD if published is None else "no published version clears them yet"
 
 
 def partial_text(c) -> str:
@@ -255,7 +272,12 @@ def edit_package_json(text: str, pkg: str, spec: str, new: str) -> str:
 
 def edit_npm_override(text: str, pkg: str, version: str) -> str:
     data = json.loads(text)
-    data.setdefault("overrides", {})[pkg] = version
+    over = data.setdefault("overrides", {}) if isinstance(data, dict) else None
+    if not isinstance(over, dict):
+        raise EditMiss('"overrides" in package.json is not an object')
+    if isinstance(over.get(pkg), dict) or str(over.get(pkg, "")).startswith("$"):
+        raise EditMiss(f'package.json already has an "overrides" entry for {pkg} that is more than a version')
+    over[pkg] = version
     return json.dumps(data, indent=2) + "\n"
 
 
@@ -974,6 +996,25 @@ def unverified_note(g: Group) -> str:
     return ""
 
 
+# what npm accepts as a version; npm refuses numbers above 2**53 - 1, which has 16 digits
+_PLAIN_NPM = re.compile(r"\d{1,15}\.\d{1,15}\.\d{1,15}(?:[-+][0-9A-Za-z.+-]+)?")
+
+
+def override_held(root: Path, source: str, name: str, copies: list[str]) -> str:
+    """Why no override can be written for `name` in the package.json next to the lock `source`, or ""."""
+    odd = [v for v in copies if not _PLAIN_NPM.fullmatch(v)]
+    if odd:
+        return f"the lock holds a copy at {odd[0][:80]}, which is not a plain version"
+    pj = (Path(source).parent / "package.json").as_posix()
+    try:
+        edit_npm_override((root / pj).read_text(encoding="utf-8"), name, copies[0])
+    except EditMiss as e:
+        return str(e)
+    except (OSError, ValueError) as e:
+        return f"{pj} could not be read ({type(e).__name__})"
+    return ""
+
+
 def override_outlook(scan: ScanResult, fetcher: Fetcher, source: str | None, name: str) -> dict:
     """What an npm override can do for the transitive package `name` of one lock file.
 
@@ -981,23 +1022,26 @@ def override_outlook(scan: ScanResult, fetcher: Fetcher, source: str | None, nam
     "inline": the best version that is no major jump for any copy (it may still leave advisories:
     "inline_left"). "cross": the lowest version at or above the highest copy that no advisory
     covers, when reaching it is a major jump for some copy; None when no published version is clean.
+    "held": why no override can be written at all, with "inline" and "cross" left at None.
     """
     mine = (lambda x: x.source == source) if source else (lambda x: True)
-    installed = sorted({c.version for c in scan.components
-                        if c.ecosystem == "npm" and c.name == name and c.version and mine(c)},
-                       key=versions.sort_key("npm"))
+    copies = [c for c in scan.components if c.ecosystem == "npm" and c.name == name and c.version and mine(c)]
+    installed = sorted({c.version for c in copies})
     out = {"installed": installed, "inline": None, "inline_left": [], "cross": None, "before": [], "recs": [],
-           "published": None}
+           "published": None, "held": ""}
     if not installed:
         return out
+    out["held"] = override_held(Path(scan.root), copies[0].source, name, installed)
+    if out["held"]:
+        return out
+    installed.sort(key=versions.sort_key("npm"))
     recs = scan.advisories.get(f"npm|{name}", [])
     published = registry.npm_versions(fetcher, name)
     hi = installed[-1]
     pick = choose_target("npm", name, hi, recs, published, [])
-    inline = pick["full"] if pick["full"] and versions.bump_kind("npm", hi, pick["full"]) != "major" else pick["fallback"]
-    if inline and any(versions.bump_kind("npm", v, inline) == "major" for v in installed):
-        inline = None
     clean = hi if not _affecting(recs, "npm", name, hi) else pick["full"]
+    inline = next((v for v in (clean, pick["fallback"]) if v and not any(
+        versions.bump_kind("npm", i, v) == "major" for i in installed)), None)
     before: set = set()
     for v in installed:
         before |= set(_affecting(recs, "npm", name, v))
@@ -1012,19 +1056,31 @@ def transitive_npm_reason(scan: ScanResult, fetcher: Fetcher, source: str, name:
     look = override_outlook(scan, fetcher, source, name)
     copies = ", ".join(look["installed"])
     base = f"transitive dependency ({origin})"
+    if look["held"]:
+        return f"{base}; no npm override is written for it because {look['held']}"
+    hi, recs, published = look["installed"][-1], look["recs"], look["published"]
+    lower, why = passed_over("npm", name, hi, recs, published)
     if look["cross"]:
         lane = ("tried after the direct bumps in the opt-in transitive-major lane, as an npm override in its own "
                 "risky group") if scan.config["policy"].get("transitive_major") else \
             ("npm overrides stay inside the major line, so it is left as it is; policy.transitive_major or "
              "--transitive-major tries it as an npm override in its own risky group")
         part = f" (the best version inside the major line, {look['inline']}, clears only some)" if look["inline"] else ""
+        if lower and versions.compare("npm", lower, look["cross"]) < 0:
+            part += f" ({lower} is lower and clear too, but not selected because {why})"
         return (f"{base}; the lowest version clear of these advisories is {look['cross']}, a major jump from an "
                 f"installed copy ({copies}){part}; {lane}")
     if look["inline"] and not look["inline_left"]:
         return f"{base}; re-checked after direct bumps, pinned with npm overrides if it survives them"
     if look["inline"]:
         return (f"{base}; re-checked after direct bumps, pinned with npm overrides if it survives them; that clears "
-                f"only some: no fixed version is published for {', '.join(look['inline_left'])}")
+                f"only some, not {', '.join(look['inline_left'])}: "
+                + (f"{lower} clears them, but is not selected because {why}" if lower else why))
+    if lower:
+        return (f"{base}; the lowest version clear of these advisories is {lower}, which is not selected because {why}, "
+                f"so no npm override is written for it")
+    if published is None:
+        return f"{base}; the advisories name no version that clears them, and {why}"
     return (f"no fixed version: no published version of {name} at or above the installed {copies} is clear of these "
             f"advisories, so there is nothing to override it to ({base})")
 

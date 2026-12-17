@@ -473,9 +473,8 @@ A vulnerable npm package the project does not declare itself is fixed with an
 `overrides` entry, after the direct bumps. By default the override stays
 inside the major line of every installed copy, because the packages that pull
 it in were written for that line. That leaves a package open when its only
-clean version is in the next major (js-yaml 3, postcss 7, cross-spawn 6), or
-when copies from two major lines are installed and one override has to serve
-both.
+clean version is in the next major, or when copies from two major lines are
+installed and one override has to serve both.
 
 `rollguard apply . --transitive-major`, or `"policy": {"transitive_major":
 true}` in rollguard.json, plans those as well: one risky group of kind
@@ -488,21 +487,31 @@ major line.
 - Why it is off by default: the override forces a parent onto a major it
   does not declare. It can break at run time in ways no resolver sees.
 - What protects you: `npm install --package-lock-only --ignore-scripts`
-  regenerates the lock and has to accept every override; a refusal rolls the
-  group back, then each package is retried on its own, so one refused
-  override does not cost the others. A `package.json` at the root of a Node
-  project is then installed and tested like any group. A sub-project is
-  verified by its configured test or build command (`"subprojects"`, see "npm
-  sub-projects"); without one the group is reported as applied, unverified
-  and `--write` leaves it in the workspace.
+  regenerates the lock and has to accept every override, and the new lock may
+  hold no copy at another version (npm can exit 0 and leave one, for example
+  under a nested override or an alias). A refusal rolls the group back, then
+  its packages are retried in halves and one at a time, so a refused override
+  does not cost the ones retried without it. The attempt budget (`retry`, 8
+  attempts by default) limits this: packages it does not reach stay rolled
+  back. A `package.json` at the root of a Node project is then installed and
+  tested like any group. A sub-project is verified by its configured test or
+  build command (`"subprojects"`, see "npm sub-projects"). If no test command
+  runs, in either place, the group is reported as applied, unverified and
+  `--write` leaves it in the workspace.
+- What it leaves alone: a package whose `overrides` entry is already an object
+  or a `$name` reference, and one with a copy the lock records at something
+  other than a plain version, such as a GitHub reference. The deferral says
+  which.
 
 Without the lane, the deferral says what it would take: `the lowest version
 clear of these advisories is 4.1.1, a major jump from an installed copy
 (3.14.1, 4.1.0)`. A package with no clean version at all is not offered the
-lane. Its reason starts with `no fixed version:`, and a kept override that
-still leaves an advisory says whether a later version clears it (`partial
-fix: ... the next version that clears it is 7.1.0`) or that none is
-published.
+lane, and its reason starts with `no fixed version:`. When the only clean
+version is a prerelease, is deprecated or is missing from the registry, the
+reason names it and says so, and when the registry could not be read it says
+that a fix is not known. A kept override that still leaves an advisory says the
+same: which later version clears it (`partial fix: ... the next version that
+clears it is 7.1.0`), that none is published, or that it is not known.
 
 ### Scan scope
 
@@ -773,6 +782,9 @@ where a frontend's advisories stayed open because its lock was never regenerated
    group is applied, unverified: the lock is consistent and the rescan sees
    the fix, but nothing exercised it, so `--write` does not copy it.
 
+An `overrides` group at the root of a Node project goes through steps 1 and 2 as
+well, before the root install and tests.
+
 Install scripts are never run for a sub-project. The test command you
 configure is your project's code and runs like the root test command does.
 Only npm locks are handled; pnpm and yarn lock files are not read.
@@ -897,7 +909,8 @@ The report breaks the fix rate down by what happened to each advisory: fixed
 (and how many of those came from groups applied without a test exercising
 them), rolled back with the package that failed, deferred by policy, blocked
 by other pins, transitive dependency (a package another one pulls in, whose
-clean version is a major jump that only the transitive-major lane makes),
+clean version is a major jump that only the transitive-major lane makes, is a
+prerelease or deprecated, or could not be looked up),
 unsupported ecosystem, no fixed version, partial fix, and separately the
 advisories in example and vendored folders the scan left out.
 Every advisory found is in exactly one category. `python trials/report.py

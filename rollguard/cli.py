@@ -41,7 +41,8 @@ def _common(p: argparse.ArgumentParser, optional_path: bool = False) -> None:
     p.add_argument("--transitive-major", action="store_true",
                    help="override transitive npm packages to a clean version in a newer major line when none "
                         "exists in their own, as one risky group per package.json: npm has to accept the lock, "
-                        "the tests decide, and a failure rolls it back")
+                        "every copy in it has to move, the tests decide, and a failure rolls it back; with no test "
+                        "command it is reported as applied, unverified")
     p.add_argument("--no-default-excludes", action="store_true",
                    help="scan every directory; only .git, node_modules, virtualenvs and build output are skipped")
 

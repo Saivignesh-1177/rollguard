@@ -219,7 +219,7 @@ def markdown(ev: dict) -> str:
         for g, c in partial:
             p = c.get("partial") or {}
             L.append(f"| {c['package']} | {c['target']} (from {c['current']}, {g['group']}) | {', '.join(c['remaining'])} | "
-                     f"{p.get('next_version') or 'none published'} {('(' + p['bump'] + ')') if p.get('bump') else ''} | "
+                     f"{p.get('next_version') or ('not known' if p.get('why_not') == planmod.UNREAD else 'none published')} {('(' + p['bump'] + ')') if p.get('bump') else ''} | "
                      f"{_md_escape(p.get('why_not', ''))} |")
         L.append("")
     left_out = (ev.get("scan_scope") or {}).get("excluded") or {}

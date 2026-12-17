@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from rollguard import __version__, cli  # noqa: E402
+from rollguard import __version__, cli, plan  # noqa: E402
 
 STEPS = ("scan", "plan", "apply", "verify")
 SCHEMA = 1
@@ -125,11 +125,15 @@ DEFERRAL_CATEGORY = (       # first match wins; the text is what plan.py writes 
     ("blocked", ("no released version clears these advisories within the constraints", "co-upgrade not possible")),
     ("no_fixed_version", ("no fixed version: ",)),
     # a package another package pulls in: mostly npm packages whose clean version is a major jump, which
-    # the overrides pass makes only in the opt-in transitive-major lane. Not a lock Rollguard cannot handle.
+    # the overrides pass makes only in the opt-in transitive-major lane, or is a prerelease or deprecated,
+    # or could not be looked up. Not a lock Rollguard cannot handle.
     ("transitive", ("transitive dependency",)),
     ("unsupported", ("is not installed", "does not regenerate", "could not be edited in place",
                      "release line", "no newer tag", "build ARG", "`poetry update` does not make")),
 )
+
+
+CLEAR_AT = "the lowest version clear of these advisories is"    # a fix exists even when the advisory names none
 
 
 def categorize(ev: dict) -> tuple[dict, list[dict]]:
@@ -166,7 +170,8 @@ def categorize(ev: dict) -> tuple[dict, list[dict]]:
                 state.setdefault(key, set()).add(g["outcome"])
                 if g["outcome"] in ("kept", "unverified"):
                     leaves.setdefault(key, set()).update(c.get("remaining") or [])
-                    if c.get("partial") and not c["partial"].get("next_version"):
+                    if c.get("partial") and not c["partial"].get("next_version") and \
+                            c["partial"].get("why_not") != plan.UNREAD:
                         nofix.setdefault(key, set()).update(c.get("remaining") or [])
     deferred = {}
     for d in ((ev.get("plan") or {}).get("deferred") or []):
@@ -206,7 +211,7 @@ def categorize(ev: dict) -> tuple[dict, list[dict]]:
         elif set(f.get("ids") or [f["id"]]) & leaves.get(key, set()) or \
                 (hit["version"] != f["version"] and outcomes & {"kept", "unverified"}):
             cat["partial"] += 1
-        elif not f.get("fixed_in") and not outcomes:
+        elif not f.get("fixed_in") and not outcomes and plan.UNREAD not in reason and CLEAR_AT not in reason:
             cat["no_fixed_version"] += 1
         else:
             cat[next((name for name, words in DEFERRAL_CATEGORY if any(w in reason for w in words)), "other")] += 1
