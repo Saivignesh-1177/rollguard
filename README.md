@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 177 tests` ... `OK` | 8 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 218 tests` ... `OK` | 8 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -362,9 +362,10 @@ Passing tests say nothing about a file the tests never read. A Dockerfile is
 exercised only by the container smoke check of that Dockerfile, so with
 `--no-docker`, without docker, or with `"smoke": {"enabled": false}` a base
 image group is applied, unverified. The same holds for a `package.json` that
-apply does not install: it runs npm only for a `package.json` at the root of
-a Node project, so npm `overrides` in a JavaScript app below a Python project
-are applied, unverified. `rollguard plan` says so in advance on a
+is not at the root of a Node project (a JavaScript app below a Python
+project): npm regenerates its lock, but unless a test command is configured
+for that sub-project its changes are applied, unverified (see "npm
+sub-projects" below). `rollguard plan` says so in advance on a
 `verification:` line. An unverified group is committed on the remediation
 branch with `[applied, unverified]` in the subject and appears in the report
 with its diff, but `--write` does not copy it into your tree, and OpenVEX
@@ -388,6 +389,34 @@ environment cannot be created the step fails and nothing runs. Use
 `{python}` rather than a bare `python` in commands: on Windows a bare name
 can still resolve to the host interpreter. The test command may run for
 `"test_timeout"` seconds (default 1800, or `--test-timeout` on apply).
+
+### When a group fails: split and retry
+
+A low risk group holds every patch and minor bump of one manifest, so one
+package that pip refuses used to take the whole group down with it (in the
+field trial, 73 advisories were rolled back over a single conflicting pin).
+Now a failed group of several packages is rolled back, then split:
+
+1. Its packages are retried in halves, first half first, each on top of what
+   already passed. A half that fails is halved again.
+2. A package that fails alone is the culprit. Only it stays rolled back, and
+   the report names it next to the end of the failing step's output.
+3. Everything that passed is kept, one commit per retry in git mode.
+
+Every retry is a full apply, verify, keep or roll back step, so the workspace
+never holds a state the tests did not accept. The order depends only on the
+plan, so two runs retry the same sets in the same order. A coupled group
+(packages that only install together) is one unit and is never split; so are
+several pins of one package.
+
+The work is bounded per failed group by `"retry"` in rollguard.json:
+`{"split": true, "max_attempts": 8, "max_seconds": 1800}`. Members not
+reached before the budget ran out stay rolled back and the report says they
+were not retried; they are not blamed. `--no-split` on apply restores the old
+whole group rollback, `--split-attempts N` sets the attempt budget. In the
+report the failed group is marked `FAILED, SPLIT AND RETRIED` and is counted
+as split, not as rolled back; its retries are listed as `G2.1`, `G2.2` and so
+on with their own outcome.
 
 ### Configuration: rollguard.json
 
@@ -431,7 +460,10 @@ consistent:
   command; apply rolls the group back if uv refuses or leaves the old version.
   Without `uv` on PATH the entry is deferred with that command as the reason.
   A pin in `pyproject.toml` is never edited next to a `uv.lock` that cannot be
-  regenerated. `poetry.lock` entries are deferred; Rollguard does not run Poetry.
+  regenerated.
+- `poetry.lock` entries are upgraded with `poetry update --lock <package>`
+  when `poetry` is on PATH (see "Partial fixes and Poetry locks" below);
+  without it they are deferred with that command as the reason.
 - Deferral reasons name the lock file and the real parent ("locked in uv.lock
   (pulled in by flask)"); npm wording is only used for npm packages.
 
@@ -448,6 +480,48 @@ findings found, and still open plus new equals what the rescan reports. A
 finding is one advisory on one package in one file, so the same advisory in
 `requirements.txt` and `uv.lock` is two findings and fixing one of them counts
 as one.
+
+### npm sub-projects
+
+A `package.json` with a `package-lock.json` that is not at the root of a Node
+project is a sub-project: a frontend below a Python backend, a second package
+in a Node repository. Each one is planned on its own (direct bumps per lock,
+and one `overrides` group per lock for transitive packages), and when a group
+edits its `package.json` apply now does what was missing in the field trial,
+where a frontend's advisories stayed open because its lock was never regenerated:
+
+1. `npm install --package-lock-only --ignore-scripts --no-audit --no-fund`
+   runs in the sub-project directory. It rewrites the lock from the edited
+   `package.json`, creates no `node_modules` and runs no lifecycle script. The
+   only network access is npm reading package metadata from the registry the
+   project's own npm configuration names.
+2. The new lock must hold what the plan asked for. If npm left a package at
+   the old version, or npm is not installed, the group is rolled back, so a
+   `package.json` never ends up disagreeing with its lock.
+3. If rollguard.json configures a command for the directory, the sub-project
+   is installed with `npm ci --ignore-scripts` and the command runs there:
+
+   ```json
+   {"subprojects": {"frontend": {"test_command": ["{npm}", "test"]}}}
+   ```
+
+   Pass and the group is kept; fail and `package.json` and the lock are both
+   restored. `"install": false` skips the `npm ci`. Without a command the
+   group is applied, unverified: the lock is consistent and the rescan sees
+   the fix, but nothing exercised it, so `--write` does not copy it.
+
+Install scripts are never run for a sub-project. The test command you
+configure is your project's code and runs like the root test command does.
+Only npm locks are handled; pnpm and yarn lock files are not read.
+
+The default scan scope still applies: a sub-project under `examples/`,
+`vendor/` and the like is left out unless you pass `--include <dir>`. So that
+the headline number is not mistaken for the whole tree, a scan now counts the
+advisories in the directories it left out (inventory and OSV matching only,
+nothing is scored or planned) and the report's "Scan scope" section shows
+them per directory: "These directories hold N advisories that the headline
+number of M findings does not include". `"scan": {"count_excluded": false}`
+skips that count.
 
 ## Use it in CI
 
@@ -512,6 +586,38 @@ requests, read-only) and `rollguard-apply-pr.yml` (weekly apply that opens one
 pull request in your repository). This repository tests the action against
 the bundled demos in [.github/workflows/action-test.yml](.github/workflows/action-test.yml).
 
+### Partial fixes and Poetry locks
+
+**Partial fixes.** When the chosen version does not clear every advisory of
+its package (the same-major fallback after a failed major, or a version held
+back by another pin), the plan, the report and the evidence say exactly what
+is left: which advisories the new version still has, the next version that
+clears them, and why that one was not chosen.
+
+```text
+   protobuf 3.20.1 -> 3.20.3 (patch); clears 3, leaves 1
+      partial fix: 3.20.3 still has <advisory id>; the next version that clears it is 5.29.5
+      (major from 3.20.1); not chosen because it is a major upgrade, which is planned as
+      its own risky group or deferred by policy
+```
+
+report.md gets a "Partial fixes" table for kept groups, and each change in
+`evidence.json` carries `partial: {next_version, bump, why_not}`.
+
+**Poetry locks.** With `poetry` on PATH an entry of `poetry.lock` is planned
+as a lock change: apply runs `poetry update --lock --no-interaction <package>`
+in the lock's directory (the lock is rewritten, nothing is installed) and
+checks that the package is now at or above the planned version. Poetry picks
+the newest version the constraints in `pyproject.toml` allow, so the result
+can be newer than the planned minimum but never outside what the project
+declares. If poetry fails or leaves the package below the target, the group
+is rolled back. A fix that needs a major upgrade is deferred with the reason:
+`poetry update` does not leave a caret constraint, so raise the constraint
+yourself. Rollguard's install step does not read `poetry.lock`, so the group
+is applied, unverified unless your `test_command` runs `poetry install` or `poetry sync` (for example
+`["bash", "-c", "poetry install && poetry run pytest"]`). Without poetry the
+entry is deferred with the command to run.
+
 ## Field trials
 
 [trials/](trials/) holds 20 public Python projects picked by stated criteria
@@ -542,13 +648,13 @@ uv` and a larger `retries` budget; `trials/candidates.yml` documents each.
 python -m unittest -v
 ```
 
-177 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+218 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses
 (`tests/fixtures/cache`, refreshed with `scripts/record_fixtures.py`);
 an offline-zip scan; and apply on a synthetic project covering rollback,
-fallback, `--write`, behaviour diff, red baseline and git worktree branches;
+fallback, split and retry of a failed group, `--write`, behaviour diff, red baseline and git worktree branches;
 the GitHub Action entry point and `quickstart`; and the field trial
 runner and report renderer, against fixture results.
 CI runs them on Python 3.10 and 3.12 with actions pinned by SHA.

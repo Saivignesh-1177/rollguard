@@ -128,7 +128,7 @@ class ScanScope(unittest.TestCase):
         run_cli("report", str(self.root), "--out-dir", str(out_dir))
         md = (out_dir / "report.md").read_text(encoding="utf-8")
         self.assertIn("## Scan scope", md)
-        self.assertIn("| `examples/` | `examples/react-spa/frontend/package-lock.json`", md)
+        self.assertIn("| `examples/` | not counted | `examples/react-spa/frontend/package-lock.json`", md)
         self.assertIn("--include <directory>", md)
         ev = json.loads((out_dir / "evidence.json").read_text(encoding="utf-8"))
         self.assertEqual(sorted(ev["scan_scope"]["excluded"]), ["docs", "examples", "tests/fixtures", "vendor"])

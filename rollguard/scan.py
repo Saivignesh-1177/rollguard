@@ -21,10 +21,12 @@ class ScanResult:
     images: dict = field(default_factory=dict)
     seconds: float = 0.0
     excluded: dict = field(default_factory=dict)   # {directory left out of the scan: [manifest files in it]}
+    excluded_advisories: dict = field(default_factory=dict)   # {directory left out: advisories its manifests match}
 
 
 def run_scan(root: Path, cfg: dict, fetcher: Fetcher, osv_db: str | None = None,
-             use_syft: bool | None = None, scan_images: bool | None = None) -> ScanResult:
+             use_syft: bool | None = None, scan_images: bool | None = None,
+             count_excluded: bool | None = None) -> ScanResult:
     t0 = time.perf_counter()
     root = Path(root)
     notes: list[str] = []
@@ -56,6 +58,21 @@ def run_scan(root: Path, cfg: dict, fetcher: Fetcher, osv_db: str | None = None,
     except OfflineMiss as e:
         notes.append(f"OSV data missing in offline mode: {e}")
         advisories = {}
+    excluded_advisories: dict[str, int] = {}
+    if excluded and (count_excluded if count_excluded is not None else (cfg.get("scan") or {}).get("count_excluded", True)):
+        try:
+            excluded_advisories = count_excluded_advisories(root, excluded, source, cfg)
+            total = sum(excluded_advisories.values())
+            if total:
+                notes.append(f"left out of the scan: those directories hold {total} more advisories ("
+                             + ", ".join(f"{d}/ {n}" for d, n in sorted(excluded_advisories.items()) if n)
+                             + "); they are counted in no number of this scan")
+        except OfflineMiss:
+            notes.append("left out of the scan: advisories in those directories were not counted (offline, not in the cache)")
+        except (ValueError, KeyError, TypeError, OSError) as e:
+            # fixtures and vendored trees hold manifests no parser has to accept; they must not stop the scan
+            notes.append(f"left out of the scan: advisories in those directories were not counted "
+                         f"(a manifest there could not be read: {type(e).__name__}: {e})")
     for c in comps:
         if not c.matches_registry_advisories:
             notes.append(f"{c.name} in {c.source} ({c.source_kind} source) was not checked against PyPI advisories")
@@ -118,4 +135,26 @@ def run_scan(root: Path, cfg: dict, fetcher: Fetcher, osv_db: str | None = None,
     findings.sort(key=lambda f: (-f.score, f.package, f.id))
     return ScanResult(root=str(root), config=cfg, components=comps, findings=findings,
                       advisories={f"{k[0]}|{k[1]}": v for k, v in advisories.items()}, notes=notes,
-                      images=images, seconds=round(time.perf_counter() - t0, 2), excluded=excluded)
+                      images=images, seconds=round(time.perf_counter() - t0, 2), excluded=excluded,
+                      excluded_advisories=excluded_advisories)
+
+
+def count_excluded_advisories(root: Path, excluded: dict, source: "osv.OSVSource", cfg: dict) -> dict[str, int]:
+    """How many advisories the manifests in each left out directory match: {directory: count}.
+
+    A count only: the same inventory and OSV matching as the scan, without scoring, reachability or
+    planning. It lets a report say how much the default scope hides, so the number of findings in
+    scope is not mistaken for the number in the whole tree.
+    """
+    where = {f: d for d, files in excluded.items() for f in files}
+    comps = [c for c in sbom.inventory(root, use_syft=False, scope={"default_excludes": False})
+             if c.source in where and c.version and c.ecosystem != "docker" and c.matches_registry_advisories]
+    advisories = source.advisories(sorted({(c.ecosystem, c.name) for c in comps}))
+    ignore = set(cfg.get("ignore", []))
+    out = {d: 0 for d in excluded}
+    for c in comps:
+        for group in osv.match(c, advisories.get((c.ecosystem, c.name), [])):
+            ids = {r["id"] for r in group} | {a for r in group for a in r.get("aliases", [])}
+            if not ids & ignore:
+                out[where[c.source]] += 1
+    return out

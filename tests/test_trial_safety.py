@@ -224,10 +224,12 @@ class Unverified(unittest.TestCase):
                            current="1.2.0", target="1.2.8", bump="patch", clears=["X"], remaining=[], reason="test",
                            mode="override")
         g = plan.Group(id="G1", title="npm overrides", risk="risky", kind="deps", changes=[over])
-        root, res, _ = self.apply(files, [g])
-        self.assertEqual(res.groups[0].outcome, "unverified")
-        self.assertIn("frontend/package.json is not installed or tested by apply", res.groups[0].reason)
+        with mock.patch.object(verify.shutil, "which", lambda name: None):   # no npm: the lock cannot follow the edit
+            root, res, _ = self.apply(files, [g])
+        self.assertEqual(res.groups[0].outcome, "rolled-back")
+        self.assertIn("npm is not installed, so frontend/package-lock.json cannot be regenerated", res.groups[0].reason)
         self.assertEqual(res.written, [])
+        self.assertNotIn("overrides", (root / "frontend/package.json").read_text())
         self.assertEqual(plan.verified_by(g, config.load(root), root), "none")
 
     def test_npm_change_at_the_root_of_a_node_project_is_still_kept(self):
