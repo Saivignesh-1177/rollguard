@@ -207,7 +207,7 @@ real fix is moving release line, which Rollguard deferred to a human.
 
 | command | result | time |
 |---|---|---|
-| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 225 tests` ... `OK` | 8 s |
+| `python -m unittest` (rerun 2026-12-09 after the rename) | `Ran 234 tests` ... `OK` | 8 s |
 | `python -m rollguard scan examples/flask-app --offline --cache tests/fixtures/cache --no-syft` | `5 components, 33 findings` | 1.3 s |
 | `python -m rollguard plan examples/flask-app --offline ...` | G1 low (jinja2, requests), G2 risky coupled flask + werkzeug major with fallbacks, pyjwt deferred | under 2 s |
 | `python -m rollguard apply examples/flask-app --offline ... --out-dir out` | `found 33, groups kept 2, applied unverified 0, rolled back 1, fixed 13, remaining 20` | 160 s wall, of which apply 154.5 s |
@@ -340,6 +340,17 @@ the lane and what verified it; one that was rolled back stays `not_affected`
 and its impact statement says the upgrade was tried and why it was undone.
 An imported package never enters the lane: its majors are planned as risky
 groups as before.
+
+"Nothing imports it" is only claimed when the import names are known, never
+guessed from the distribution name (djangorestframework is imported as
+`rest_framework`, PyYAML as `yaml`, Pillow as `PIL`). The names come from the
+installed metadata (`top_level.txt`, else the paths in `RECORD`) in the
+project's `.venv` or `venv` and in the interpreter running Rollguard, then
+from a short table of well-known names. When neither knows a package, or any
+first-party file imports by a computed name (`importlib.import_module(name)`,
+`__import__(name)`, `require(name)`), reachability is `unknown`: the report
+says import use could not be established, the major does not enter the lane,
+and the VEX file does not mark the advisory `not_affected`.
 
 ### Scan scope
 
@@ -678,7 +689,7 @@ uv` and a larger `retries` budget; `trials/candidates.yml` documents each.
 python -m unittest -v
 ```
 
-225 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
+234 tests, no network: version ordering for PEP 440, SemVer, dpkg and apk;
 OSV range evaluation; CVSS 3.1 against known vectors; scoring; reachability;
 every parser; offline end-to-end scans and plans of all three demos from
 recorded OSV, EPSS, KEV, PyPI, npm and Docker Hub responses
