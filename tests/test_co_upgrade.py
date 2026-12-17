@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from rollguard import config, coupgrade, plan, registry, verify
+from rollguard import config, coupgrade, plan, reach, registry, verify
 from rollguard.net import Fetcher
 from rollguard.scan import run_scan
 
@@ -114,7 +114,9 @@ class MajorJumpSetsTheRisk(Case):
     FILES = {**BlockedByADependent.FILES, "app.py": "import os\n"}
 
     def test_unimported_package_needing_a_major_is_deferred_by_policy_with_the_reason(self):
-        p = self.plan(self.WORLD, self.FILES)
+        # "not imported" needs known import names; these made-up packages are not installed anywhere
+        with mock.patch.dict(reach.PY_IMPORT_NAMES, {"locker": ["locker"], "venvtool": ["venvtool"]}):
+            p = self.plan(self.WORLD, self.FILES)
         self.assertEqual(p.groups, [])
         why = p.deferred[0]["reason"]
         self.assertIn("it needs a major upgrade (venvtool 20.36.0 -> 21.0.0 because venvtool 20.36.0 requires "
