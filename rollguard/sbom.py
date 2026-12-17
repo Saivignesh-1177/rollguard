@@ -38,6 +38,8 @@ class Component:
     image: str = ""             # for os-package: the image it lives in
     also_declared: list[dict] = field(default_factory=list)  # other {"source", "line"} pinning the same version
     source_kind: str = ""       # package origin recorded by uv.lock; empty means unknown and is checked like a registry package
+    source_specs: list[dict] = field(default_factory=list)  # {"source", "line", "spec"}: what the input file
+    # (requirements.in, pyproject.toml, setup.cfg) of a compiled or locked pin allows; see sources.py
 
     @property
     def matches_registry_advisories(self) -> bool:
@@ -206,19 +208,32 @@ def parse_poetry_lock(path: Path, root: Path) -> list[Component]:
 
 _UV_ROOT_SOURCE = re.compile(r'^source\s*=\s*\{\s*(editable|virtual)\s*=\s*"\."\s*\}')
 _UV_SOURCE_KIND = re.compile(r"^source\s*=\s*\{\s*([\w-]+)\s*=")
+_UV_DEP = re.compile(r'\{\s*name\s*=\s*"([^"]+)"')
 
 
 def parse_uv_lock(path: Path, root: Path) -> list[Component]:
     """Read the [[package]] tables of a uv.lock with a line parser (no tomllib, so 3.10 works).
 
-    The project's own entry (source = { editable = "." } or { virtual = "." }) is skipped.
+    The project's own entry (source = { editable = "." } or { virtual = "." }) is skipped, but its
+    dependency lists decide which packages are direct. Every other package's `dependencies`
+    give the parents of what it pulls in.
     """
-    out, cur = [], None
+    out, cur, pkg, table, in_deps = [], None, None, "", False
     rel = path.relative_to(root).as_posix()
     for i, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         s = raw.strip()
+        if pkg is not None and s != "[[package]]":
+            if raw.startswith("["):
+                table, in_deps = s.strip("[]"), False
+            elif not table and re.match(r"^dependencies\s*=\s*\[", raw):
+                in_deps = True
+            if in_deps or table in ("package.optional-dependencies", "package.dev-dependencies"):
+                pkg["deps"] += _UV_DEP.findall(raw)
+            if in_deps and s.endswith("]"):
+                in_deps = False
         if s == "[[package]]":
-            cur = {"line": i}
+            cur = pkg = {"line": i, "deps": []}
+            table, in_deps = "", False
             out.append(cur)
         elif raw.startswith("[") and cur is not None:
             cur = None  # [package.dependencies], [package.metadata], ... end the name/version part
@@ -232,8 +247,16 @@ def parse_uv_lock(path: Path, root: Path) -> list[Component]:
             m = re.match(r'^(name|version)\s*=\s*"([^"]*)"', raw)
             if m and m.group(1) not in cur:
                 cur[m.group(1)] = m.group(2)
+    direct = {normalize_pypi(d) for p in out if p.get("root") for d in p["deps"]}
+    parents: dict[str, set[str]] = {}
+    for p in out:
+        if "name" in p and not p.get("root"):
+            for d in p["deps"]:
+                parents.setdefault(normalize_pypi(d), set()).add(p["name"])
     return [Component(name=p["name"], version=p.get("version"), ecosystem="PyPI", source=rel, line=p["line"],
-                      spec=f"=={p['version']}" if p.get("version") else "", direct=False,
+                      spec=f"=={p['version']}" if p.get("version") else "",
+                      direct=normalize_pypi(p["name"]) in direct,
+                      parents=sorted(parents.get(normalize_pypi(p["name"]), ())),
                       source_kind=p.get("source_kind", ""))
             for p in out if "name" in p and not p.get("root")]
 
@@ -363,10 +386,49 @@ def parse_dockerfile(path: Path, root: Path) -> list[Component]:
 
 
 # ------------------------------------------------------------------ discovery
-def discover(root: Path) -> list[Path]:
+# Directories below the project root that hold code the project does not ship or run: example and
+# demo apps, documentation, test fixtures, vendored copies and package manager stores. Their
+# manifests are left out of a scan unless the scope says otherwise (see scope_exclusion).
+DEFAULT_EXCLUDES = frozenset({
+    "examples", "example", "samples", "sample", "demo", "demos", "docs", "doc",
+    "fixtures", "testdata", "test_data", "test-data",
+    "vendor", "vendored", "_vendor", "third_party", "third-party", "thirdparty",
+    "bower_components", "jspm_packages", "site-packages", ".yarn", ".pnpm-store"})
+
+
+def _under(rel: str, prefix: str) -> bool:
+    return rel == prefix or rel.startswith(prefix + "/")
+
+
+def scope_exclusion(parts: tuple[str, ...], scope: dict | None) -> str:
+    """The directory (relative, posix) that puts a file with these path parts out of scope, or "".
+
+    scope is the "scan" object of rollguard.json: {"default_excludes": true, "include": [], "exclude": []}.
+    `exclude` adds directory names or relative paths. `include` brings back a relative directory
+    that a default or an `exclude` entry would leave out, with everything below it. Only directories
+    below the scan root count, so scanning examples/flask-app itself is never out of scope.
+    """
+    scope = scope or {}
+    extra = [str(e).strip("/").replace("\\", "/") for e in scope.get("exclude") or []]
+    keep = [str(e).strip("/").replace("\\", "/") for e in scope.get("include") or []]
+    names = DEFAULT_EXCLUDES if scope.get("default_excludes", True) else frozenset()
+    dirs = parts[:-1]
+    for i, part in enumerate(dirs):
+        here = "/".join(dirs[:i + 1])
+        if part.lower() in names or part in extra or here in extra:
+            full = "/".join(dirs)
+            if any(_under(full, k) for k in keep):
+                continue
+            return here
+    return ""
+
+
+def discover(root: Path, scope: dict | None = None, excluded: dict | None = None) -> list[Path]:
+    """Manifest files below root. Files a scope leaves out are recorded in `excluded`: {directory: [files]}."""
     found = []
     for p in sorted(root.rglob("*")):
-        if any(part in SKIP_DIRS for part in p.relative_to(root).parts):
+        parts = p.relative_to(root).parts
+        if any(part in SKIP_DIRS for part in parts):
             continue
         if not p.is_file():
             continue
@@ -374,14 +436,21 @@ def discover(root: Path) -> list[Path]:
         if (n.startswith("requirements") and n.endswith(".txt")) or n in (
                 "poetry.lock", "uv.lock", "pyproject.toml", "package-lock.json", "package.json", "go.mod") \
                 or n == "Dockerfile" or n.endswith(".Dockerfile"):
+            out = scope_exclusion(parts, scope)
+            if out:
+                if excluded is not None:
+                    excluded.setdefault(out, []).append("/".join(parts))
+                continue
             found.append(p)
     return found
 
 
-def inventory(root: Path, use_syft: bool | None = None) -> list[Component]:
+def inventory(root: Path, use_syft: bool | None = None, scope: dict | None = None,
+              excluded: dict | None = None) -> list[Component]:
     root = Path(root)
     comps: list[Component] = []
-    files = discover(root)
+    excluded = excluded if excluded is not None else {}
+    files = discover(root, scope, excluded)
     locks = {p.parent for p in files if p.name == "package-lock.json"}
     py_locks = {p.parent for p in files if p.name in ("poetry.lock", "uv.lock")}
     for p in files:
@@ -404,7 +473,7 @@ def inventory(root: Path, use_syft: bool | None = None) -> list[Component]:
         else:
             comps += parse_dockerfile(p, root)
     if use_syft is not False and shutil.which("syft"):
-        comps = merge(comps, syft_inventory(root))
+        comps = merge(comps, syft_inventory(root, sorted(excluded)))
     # de-duplicate (requirements.txt -r includes can repeat a line)
     uniq: dict[str, Component] = {}
     for c in comps:
@@ -412,7 +481,10 @@ def inventory(root: Path, use_syft: bool | None = None) -> list[Component]:
         if first is not c and Path(c.source).name == "pyproject.toml" and c.line != first.line:
             # the same pin twice in one pyproject.toml: one component, both lines edited together
             first.also_declared.append({"source": c.source, "line": c.line})
-    return fold_pyproject_pins(list(uniq.values()))
+    out = fold_pyproject_pins(list(uniq.values()))
+    from . import sources
+    sources.link(root, out)
+    return out
 
 
 def fold_pyproject_pins(comps: list[Component]) -> list[Component]:
@@ -457,9 +529,10 @@ def from_cyclonedx(doc: dict, source: str = "syft") -> list[Component]:
     return out
 
 
-def syft_inventory(root: Path) -> list[Component]:
+def syft_inventory(root: Path, exclude_dirs: list[str] | None = None) -> list[Component]:
     try:
-        r = subprocess.run(["syft", "scan", f"dir:{root}", "-o", "cyclonedx-json", "-q"],
+        skip = [a for d in exclude_dirs or [] for a in ("--exclude", f"./{d}/**")]
+        r = subprocess.run(["syft", "scan", f"dir:{root}", "-o", "cyclonedx-json", "-q", *skip],
                            capture_output=True, text=True, timeout=600, check=True)
         return from_cyclonedx(json.loads(r.stdout))
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError):

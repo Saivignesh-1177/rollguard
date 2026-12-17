@@ -44,7 +44,9 @@ def git(project: Path, *args: str) -> str:
 
 def write_config(cand: dict, path: Path) -> None:
     """rollguard.json for the trial, kept outside the checkout so the tree stays clean for a git worktree."""
-    cfg = {"name": cand["repo"], "install": True}
+    # install: false skips Rollguard's own install step (first requirements*.txt plus pyproject
+    # dependencies) for projects where that guess is wrong; the test command then installs everything
+    cfg = {"name": cand["repo"], "install": str(cand.get("install", "true")).lower() != "false"}
     if cand.get("test"):
         # {python} is replaced by the workspace venv's interpreter; bash sees it as $0.
         cfg["test_command"] = ["bash", "-c", 'PY="$0"; set -eu; ' + cand["test"], "{python}"]
@@ -144,6 +146,12 @@ def main(argv: list[str] | None = None) -> int:
                                                       "--no-docker"] + common, out)
     scan_ev, plan_ev, apply_ev = load(out / "scan.json"), load(out / "plan" / "evidence.json"), load(out / "apply" / "evidence.json")
     summarize(result, scan_ev, plan_ev, apply_ev)
+    # the failing baseline step's output tail, so a red baseline can be diagnosed from the artifact
+    bad = next((st for st in ((apply_ev or {}).get("apply") or {}).get("baseline", {}).get("steps", [])
+                if not st.get("ok")), None)
+    if bad:
+        (out / "baseline.log").write_text(f"{bad.get('name')}: {bad.get('detail')}\n{bad.get('output') or ''}\n",
+                                          encoding="utf-8")
 
     if "verify" in steps:
         # Two checks: the candidate checkout is exactly as cloned, and (after apply) a rescan of the

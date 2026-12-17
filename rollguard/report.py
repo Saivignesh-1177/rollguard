@@ -7,6 +7,9 @@ from dataclasses import asdict
 from pathlib import Path
 
 from . import __version__, sbom, vex
+from .prioritize import reconcile
+
+BASELINE_TAIL = 1500   # characters of a failed baseline step's output shown in report.md
 
 NO_EXPLOIT = ("Rollguard is defensive remediation tooling. It contains no exploit code and does not attempt "
               "exploitation; 'reachable' means an import path exists, not that an attack was performed.")
@@ -27,17 +30,16 @@ def summarize(scan, the_plan=None, applied=None, residual=None) -> dict:
         s["deferred"] = len(the_plan.deferred)
     if applied is not None:
         s["groups_kept"] = sum(1 for g in applied.groups if g.outcome == "kept")
+        s["groups_unverified"] = sum(1 for g in applied.groups if g.outcome == "unverified")
         s["groups_rolled_back"] = sum(1 for g in applied.groups if g.outcome == "rolled-back")
         s["apply_seconds"] = applied.seconds
         s["aborted"] = applied.aborted
     if residual is not None:
-        open_keys = {(r.package.lower(), i) for r in residual.findings for i in r.ids}
-        fixed = [f for f in scan.findings if not any((f.package.lower(), i) in open_keys for i in f.ids)]
+        fixed, still, new = reconcile(scan.findings, residual.findings)
         s["findings_fixed"] = len(fixed)
-        s["findings_remaining"] = len(residual.findings)
-        before = {(f.package.lower(), i) for f in scan.findings for i in f.ids}
-        s["new_findings_introduced"] = sum(
-            1 for r in residual.findings if not any((r.package.lower(), i) in before for i in r.ids))
+        s["findings_still_open"] = len(still)
+        s["findings_remaining"] = len(residual.findings)     # still open + new
+        s["new_findings_introduced"] = len(new)
     return s
 
 
@@ -51,6 +53,7 @@ def evidence(scan, the_plan=None, applied=None, residual=None, offline=False) ->
         "summary": summarize(scan, the_plan, applied, residual),
         "notes": scan.notes,
         "images": scan.images,
+        "scan_scope": {"excluded": getattr(scan, "excluded", {}), "settings": scan.config.get("scan", {})},
         "findings": [f.to_dict() for f in scan.findings],
         "plan": the_plan.to_dict() if the_plan else None,
         "apply": asdict(applied) if applied else None,
@@ -78,10 +81,11 @@ def markdown(ev: dict) -> str:
         L.append(f"| change groups planned | {s['groups_planned']} (deferred items: {s['deferred']}) |")
     if "groups_kept" in s:
         L.append(f"| groups kept after verification | {s['groups_kept']} |")
+        L.append(f"| groups applied, unverified | {s.get('groups_unverified', 0)} |")
         L.append(f"| groups rolled back automatically | {s['groups_rolled_back']} |")
     if "findings_fixed" in s:
         L.append(f"| findings fixed (confirmed by rescan) | {s['findings_fixed']} |")
-        L.append(f"| findings remaining | {s['findings_remaining']} |")
+        L.append(f"| findings still open | {s.get('findings_still_open', s['findings_remaining'])} |")
         L.append(f"| new findings introduced by the changes | {s['new_findings_introduced']} |")
     L.append(f"| time | scan {s['scan_seconds']}s" + (f", apply and verify {s['apply_seconds']}s" if "apply_seconds" in s else "") + " |")
     if s.get("aborted"):
@@ -105,12 +109,18 @@ def markdown(ev: dict) -> str:
               + (f". {a['note']}" if a.get("note") else "") + ".", ""]
         L += ["Baseline before any change: " + ", ".join(
             f"{st['name']} {'passed' if st['ok'] else 'FAILED'} ({st['seconds']}s)" for st in a["baseline"]["steps"]) + ".", ""]
+        red = next((st for st in a["baseline"]["steps"] if not st["ok"]), None)
+        if red:
+            L += [f"The baseline step `{red['name']}` failed before any change was made ({_md_escape(red['detail'])}). "
+                  "Nothing was applied. The end of its output:", "",
+                  "```text", (red.get("output") or "").strip()[-BASELINE_TAIL:] or "(the step produced no output)", "```", ""]
         plan_groups = {g["id"]: g for g in (ev["plan"] or {}).get("groups", [])}
         for g in list(plan_groups.values()):
             if g.get("fallback"):
                 plan_groups[g["fallback"]["id"]] = g["fallback"]
         for g in a["groups"]:
-            mark = {"kept": "KEPT", "rolled-back": "ROLLED BACK"}.get(g["outcome"], g["outcome"])
+            mark = {"kept": "KEPT", "unverified": "APPLIED, UNVERIFIED",
+                    "rolled-back": "ROLLED BACK"}.get(g["outcome"], g["outcome"])
             L.append(f"### {g['group']} [{g['risk']}] {g['title']}: {mark}")
             L.append("")
             for c in g["changes"]:
@@ -119,6 +129,9 @@ def markdown(ev: dict) -> str:
             v = g.get("verification") or {}
             for st in v.get("steps", []):
                 L.append(f"- {st['name']}: {'passed' if st['ok'] else 'FAILED'} in {st['seconds']}s ({_md_escape(st['detail'])})")
+            if g["outcome"] == "unverified":
+                L.append(f"- Applied but not verified: {g['reason']}. The steps above passed without exercising "
+                         f"this change, so treat it as an unreviewed edit.")
             if g["outcome"] == "rolled-back":
                 L.append(f"- Rolled back because {g['reason']}.")
                 bad = next((st for st in v.get("steps", []) if not st["ok"]), None)
@@ -134,6 +147,11 @@ def markdown(ev: dict) -> str:
         L += ["## Planned changes (not applied)", ""]
         for g in ev["plan"]["groups"]:
             L.append(f"### {g['group'] if 'group' in g else g['id']} [{g['risk']}] {g['title']}")
+            if g.get("verified_by", "tests") != "tests":
+                L += ["", "Verification: " + ("container smoke check only; without it this group is reported as "
+                                              "applied, unverified." if g["verified_by"] == "smoke" else
+                                              "nothing in apply exercises this file; it will be reported as "
+                                              "applied, unverified.")]
             L += ["", "```diff", g["diff"].strip(), "```", ""]
 
     if ev.get("plan") and ev["plan"]["deferred"]:
@@ -148,6 +166,17 @@ def markdown(ev: dict) -> str:
         for f in ev["residual_findings"]:
             L.append(f"- {f['priority']} {f['id']} {f['package']} {f['version']} (reach: {f['reach']['status']})")
         L.append("")
+    left_out = (ev.get("scan_scope") or {}).get("excluded") or {}
+    L += ["## Scan scope", ""]
+    if left_out:
+        L += ["Manifests in these directories were not scanned. They are counted in no number above. "
+              "Scan one with `--include <directory>` or `scan.include` in rollguard.json, or all of them with "
+              "`--no-default-excludes`.", "", "| directory | manifest files left out |", "|---|---|"]
+        L += [f"| `{_md_escape(d)}/` | {', '.join(f'`{_md_escape(f)}`' for f in files[:8])}"
+              f"{f' and {len(files) - 8} more' if len(files) > 8 else ''} |" for d, files in sorted(left_out.items())]
+    else:
+        L.append("Every manifest found below the project root was scanned; no directory was left out.")
+    L.append("")
     notes = list(ev["notes"]) + list((ev.get("plan") or {}).get("notes", []))
     if notes:
         L += ["## Data sources and caveats", ""] + [f"- {n}" for n in notes] + [""]
@@ -156,7 +185,8 @@ def markdown(ev: dict) -> str:
           "reachability hint (15) and exposure from rollguard.json (10); no import path halves the total. "
           "Every change was made in a separate workspace, verified with the project's own tests, a container "
           "smoke check where a Dockerfile exists, and a behaviour diff where configured. Failed groups were rolled "
-          "back automatically. OpenVEX statements are in vex.openvex.json.", ""]
+          "back automatically. A group marked applied, unverified passed those steps without any of them "
+          "exercising the changed file; it is not counted as kept. OpenVEX statements are in vex.openvex.json.", ""]
     return "\n".join(L)
 
 

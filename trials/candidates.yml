@@ -5,15 +5,22 @@
 #   - pushed to in the last six months
 #   - Python, with tests that run on a stock ubuntu runner (no database or other service)
 #   - a pinned manifest Rollguard reads: `==` pins in requirements*.txt, or a uv.lock
-#   - moderate size: a shallow checkout and a test run fit in the job's 60 minutes
+#   - moderate size: a shallow checkout and a test run fit in the job's 90 minutes
 #
 # Fields: repo, ref (default branch), path (project directory in the checkout), manifest,
 # license, stars and pushed (as of the check), test (bash, run inside the trial venv
 # with $PY set to its interpreter), why.
+# Optional setup fields, each checked in trials/report.py before it reaches the workflow:
+#   python   interpreter for the trial venv (default 3.12); set where the project's CI needs another
+#   apt      space separated system packages installed on the runner before the trial
+#   install  false skips Rollguard's own install step (the first requirements*.txt plus
+#            pyproject dependencies) when that guess is wrong; the test command installs instead
 #
 # The test commands follow each project's CI or tox config, simplified to one command.
-# They have not been run yet: the first trial run will show which need fixing, and a
-# red baseline is reported as such, not as a Rollguard result.
+# The first trial run (2026-12-09) had ten red baselines, all from commands here that did
+# not match the project's CI: wrong Python, missing requirement files or system packages,
+# missing environment variables, wrong test path. A red baseline is reported as such, not
+# as a Rollguard result.
 #
 # Nothing here is ever pushed to, commented on, or opened against these projects.
 candidates:
@@ -60,7 +67,8 @@ candidates:
     license: Apache-2.0
     stars: 1142
     pushed: 2026-12-05
-    test: '"$PY" -m pytest -q tests'
+    python: 3.15
+    test: '"$PY" -m pip install -q -e . && cd tests && "$PY" -m pytest -q -p no:cacheprovider --strict-markers -n 4 .'
     why: Alerting tool used by security teams; mixes exact pins and ranges, and an -r include.
   - repo: home-assistant/supervisor
     ref: main
@@ -69,7 +77,9 @@ candidates:
     license: Apache-2.0
     stars: 2274
     pushed: 2026-12-08
-    test: '"$PY" -m pip install -q -r requirements_tests.txt && "$PY" -m pytest -q tests'
+    python: 3.14
+    apt: libpulse0 libudev1 dbus-daemon
+    test: '"$PY" -m pip install -q -r requirements.txt -r requirements_tests.txt && "$PY" -m pytest -qq -p no:cacheprovider -n auto --dist=loadfile tests'
     why: Fully pinned, Renovate-maintained, async service; shows what Rollguard adds over an existing bot.
   - repo: healthchecks/healthchecks
     ref: master
@@ -78,7 +88,9 @@ candidates:
     license: BSD-3-Clause
     stars: 10595
     pushed: 2026-12-07
-    test: '"$PY" manage.py test'
+    apt: libcurl4-openssl-dev libpython3-dev libssl-dev
+    install: false
+    test: 'export SECRET_KEY=dummy-key DB=sqlite; "$PY" -m pip install -q -r requirements.txt -r requirements-dev.txt && "$PY" manage.py test'
     why: Django app with pinned deps; tests run on SQLite with Django's own runner.
   - repo: CTFd/CTFd
     ref: master
@@ -87,7 +99,8 @@ candidates:
     license: Apache-2.0
     stars: 6943
     pushed: 2026-12-07
-    test: '"$PY" -m pip install -q -U "pip>=25.1" && "$PY" -m pip install -q --group dev && "$PY" -m pytest -q -p no:randomly tests'
+    python: 3.11
+    test: 'export TESTING_DATABASE_URL=sqlite:// AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing; "$PY" -m pip install -q -U "pip>=25.1" && "$PY" -m pip install -q --group dev && "$PY" -m pytest -q -p no:cacheprovider -p no:sugar -W ignore::sqlalchemy.exc.SADeprecationWarning -W ignore::sqlalchemy.exc.SAWarning -n auto tests'
     why: Flask app with a long fully pinned list; security community project.
   - repo: hacs/integration
     ref: main
@@ -96,7 +109,9 @@ candidates:
     license: MIT
     stars: 7906
     pushed: 2026-12-08
-    test: '"$PY" -m pip install -q -r requirements_test.txt && "$PY" -m pytest -q tests'
+    python: 3.14
+    install: false
+    test: 'export PYTEST=true TZ=Asia/Singapore; "$PY" -m pip install -q --constraint constraints.txt -r requirements_test.txt -r requirements_ha.txt && "$PY" -m pytest -q -p no:cacheprovider tests'
     why: Several requirements_*.txt files chained with --requirement; heavy test dependencies.
   - repo: pennersr/django-allauth
     ref: main
@@ -105,7 +120,8 @@ candidates:
     license: MIT
     stars: 10391
     pushed: 2026-12-04
-    test: '"$PY" -m pytest -q allauth'
+    apt: gettext
+    test: '(cd allauth && "$PY" ../manage.py compilemessages >/dev/null) && "$PY" -m pytest -q -p no:cacheprovider --ds=tests.projects.regular.settings tests'
     why: Authentication library with partial pins; tests how unpinned lines are reported.
   - repo: jupyterhub/repo2docker
     ref: main
@@ -114,7 +130,8 @@ candidates:
     license: BSD-3-Clause
     stars: 1741
     pushed: 2026-12-07
-    test: '"$PY" -m pip install -q -e . pytest && "$PY" -m pytest -q tests/unit'
+    python: 3.13
+    test: 'export GIT_COMMITTER_EMAIL=ci-user@github.local GIT_COMMITTER_NAME="CI User" GIT_AUTHOR_EMAIL=ci-user@github.local GIT_AUTHOR_NAME="CI User" PATH="$(dirname "$PY"):$PATH"; "$PY" -m pip install -q -r dev-requirements.txt -e . mercurial hg-evolve && "$PY" -m pytest -q -p no:cacheprovider tests/unit'
     why: Compiled lock in requirements.txt; unit tests run without Docker.
   - repo: django-commons/django-axes
     ref: master
@@ -132,7 +149,9 @@ candidates:
     license: Apache-2.0
     stars: 1738
     pushed: 2026-12-08
-    test: '"$PY" -m pip install -q -r requirements-dev.txt -e . && "$PY" -m pytest -q tests'
+    python: 3.11
+    install: false
+    test: '"$PY" -m pip install -q --only-binary=grpcio -r requirements.txt -r requirements-dev.txt -e . && "$PY" -m pytest -q -p no:cacheprovider tests'
     why: Largest pinned list in the set; platform tooling, close to cloud engineering work.
   - repo: python/miss-islington
     ref: main
@@ -168,7 +187,8 @@ candidates:
     license: AFL-3.0
     stars: 561
     pushed: 2026-12-09
-    test: '"$PY" -m pip install -q -r requirements_test.txt -e . && "$PY" -m pytest -q src/bandersnatch/tests'
+    install: false
+    test: '"$PY" -m pip install -q -r requirements.txt -r requirements_s3.txt -r requirements_test.txt -e . && "$PY" -m pytest -q -p no:cacheprovider --strict-markers'
     why: PyPI mirror client from PyPA; two fully pinned files.
   - repo: Kludex/starlette
     ref: main
@@ -195,5 +215,5 @@ candidates:
     license: BSD-3-Clause
     stars: 1083
     pushed: 2026-12-09
-    test: '"$PY" -m pip install -q -e . && "$PY" -m unittest discover -s tests'
+    test: '"$PY" -m pip install -q -e . && "$PY" -m unittest'
     why: Small security library with unittest tests; the uv.lock case with the fewest moving parts.

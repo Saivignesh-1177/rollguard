@@ -40,11 +40,33 @@ class Candidates(unittest.TestCase):
             with self.assertRaises(ValueError):
                 report.load_candidates(p)
 
+    def test_setup_fields_checked(self):
+        def load(*extra):
+            with tempfile.TemporaryDirectory() as td:
+                p = Path(td) / "c.yml"
+                p.write_text("\n".join(("candidates:", "  - repo: acme/web") + extra) + "\n",
+                             encoding="utf-8")
+                return report.load_candidates(p)[0]
+        c = load("    python: 3.14", "    apt: libssl-dev dbus-daemon", "    install: false")
+        self.assertEqual((c["python"], c["apt"], c["install"]), ("3.14", "libssl-dev dbus-daemon", "false"))
+        for bad in ("    python: 3.14; id", "    apt: curl $(id)", "    apt: -o=x", "    install: maybe"):
+            with self.assertRaises(ValueError):
+                load(bad)
+
+    def test_install_false_reaches_config(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "rollguard.json"
+            run_trial.write_config({"repo": "acme/web", "install": "false"}, p)
+            self.assertIs(json.loads(p.read_text(encoding="utf-8"))["install"], False)
+            run_trial.write_config({"repo": "acme/web"}, p)
+            self.assertIs(json.loads(p.read_text(encoding="utf-8"))["install"], True)
+
     def test_matrix_filter(self):
         cands = report.load_candidates(FIX / "candidates.yml")
         rows = report.matrix(cands, "ACME/web, acme/cli")
         self.assertEqual([r["repo"] for r in rows], ["acme/web", "acme/cli"])
-        self.assertEqual(set(rows[0]), {"repo", "ref", "path", "test", "slug"})
+        self.assertEqual(set(rows[0]), {"repo", "ref", "path", "test", "slug", "python", "apt", "install"})
+        self.assertEqual((rows[0]["python"], rows[0]["apt"], rows[0]["install"]), ("3.12", "", "true"))
         self.assertEqual(rows[0]["slug"], "acme__web")
         self.assertEqual(len(report.matrix(cands)), 4)
 

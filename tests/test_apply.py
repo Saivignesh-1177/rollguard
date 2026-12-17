@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from rollguard import config, verify
@@ -39,6 +40,11 @@ class ApplyTests(unittest.TestCase):
         self.cfg = config.load(self.root)
         self.cfg.update(install=False, test_command=[sys.executable, "check.py"])
         self.cfg["smoke"]["enabled"] = False
+        # the check script is run with an explicit interpreter, so these tests skip building a real
+        # virtual environment (Isolation below covers that) and stay fast
+        patcher = mock.patch.object(verify.Verifier, "ensure_venv", lambda self: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         risky = Group(id="G2", title="major demo-lib", risk="risky", kind="deps",
                       changes=[change("demo-lib", "1.0.0", "2.0.0", 2, "major")])
         risky.fallback = Group(id="G2b", title="fallback demo-lib", risk="low", kind="deps",
@@ -191,6 +197,17 @@ class PyprojectEditing(unittest.TestCase):
             self.assertIn('    "flask==2.3.2",  # web\n', out["pyproject.toml"])
 
 
+def fake_run(calls, v):
+    """Stand-in for verify._run that records calls and pretends the venv step made an interpreter."""
+    def run(name, argv, cwd, timeout=900, env=None):
+        calls.append((name, argv))
+        if name == "venv":
+            Path(v.python).parent.mkdir(parents=True, exist_ok=True)
+            Path(v.python).write_text("")
+        return verify.StepResult(name, True, 0.0, "ok")
+    return run
+
+
 class PyprojectInstall(unittest.TestCase):
     def kind(self, files):
         with tempfile.TemporaryDirectory() as tmp:
@@ -216,8 +233,7 @@ class PyprojectInstall(unittest.TestCase):
             v = verify.Verifier(root, cfg, use_docker=False)
             calls = []
             orig = verify._run
-            verify._run = lambda name, argv, cwd, timeout=900, env=None: calls.append((name, argv)) or \
-                verify.StepResult(name, True, 0.0, "ok")
+            verify._run = fake_run(calls, v)
             try:
                 v.install()
             finally:
@@ -244,8 +260,7 @@ class PyprojectInstall(unittest.TestCase):
             self.assertEqual(v.kind, "python")
             calls = []
             orig = verify._run
-            verify._run = lambda name, argv, cwd, timeout=900, env=None: calls.append((name, argv)) or \
-                verify.StepResult(name, True, 0.0, "ok")
+            verify._run = fake_run(calls, v)
             try:
                 v.install()
             finally:

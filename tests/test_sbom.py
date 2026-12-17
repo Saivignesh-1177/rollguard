@@ -48,7 +48,9 @@ class Parsers(unittest.TestCase):
         comps = sbom.parse_uv_lock(fixture / "uv.lock", fixture)
         self.assertEqual([(c.name, c.version, c.line) for c in comps],
                          [("anyio", "4.14.2", 5), ("idna", "3.20", 18), ("ruff", "0.13.3", 27)])
-        self.assertTrue(all(c.source == "uv.lock" and not c.direct and c.ecosystem == "PyPI" for c in comps))
+        self.assertTrue(all(c.source == "uv.lock" and c.ecosystem == "PyPI" for c in comps))
+        # ruff is in the project's dev group; idna only comes in through anyio
+        self.assertEqual([(c.direct, c.parents) for c in comps], [(False, []), (False, ["anyio"]), (True, [])])
         self.assertEqual(comps[0].spec, "==4.14.2")
         self.assertEqual(comps[0].purl, "pkg:pypi/anyio@4.14.2")
 

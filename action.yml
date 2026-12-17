@@ -66,6 +66,9 @@ outputs:
   groups-kept:
     description: "Groups that passed verification and were kept (apply mode)."
     value: ${{ steps.run.outputs.groups-kept }}
+  groups-unverified:
+    description: "Groups applied without any verification step exercising the changed file, such as a Dockerfile when the smoke check did not run (apply mode). Not counted in groups-kept."
+    value: ${{ steps.run.outputs.groups-unverified }}
   groups-rolled-back:
     description: "Groups that failed verification and were rolled back (apply mode)."
     value: ${{ steps.run.outputs.groups-rolled-back }}

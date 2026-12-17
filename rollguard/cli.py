@@ -31,11 +31,19 @@ def _common(p: argparse.ArgumentParser, optional_path: bool = False) -> None:
     p.add_argument("--osv-db", default=None, help="directory holding <Ecosystem>/all.zip OSV exports")
     p.add_argument("--no-syft", action="store_true", help="do not call syft even if it is installed")
     p.add_argument("--no-images", action="store_true", help="skip OS package inventory of base images")
+    p.add_argument("--include", action="append", default=[], metavar="DIR",
+                   help="scan this directory although it is left out by default (examples, docs, fixtures, "
+                        "vendored code); repeatable, relative to the project")
+    p.add_argument("--no-default-excludes", action="store_true",
+                   help="scan every directory; only .git, node_modules, virtualenvs and build output are skipped")
 
 
 def _scan(a):
     root = a.path.resolve()
     cfg = config.load(root, a.config)
+    cfg["scan"]["include"] = list(cfg["scan"].get("include") or []) + list(a.include)
+    if a.no_default_excludes:
+        cfg["scan"]["default_excludes"] = False
     fetcher = Fetcher(a.cache or default_cache(), offline=a.offline)
     res = run_scan(root, cfg, fetcher, osv_db=a.osv_db, use_syft=False if a.no_syft else None,
                    scan_images=False if a.no_images else None)
@@ -87,6 +95,8 @@ def cmd_quickstart(a) -> int:
     for src, comps in sorted(sources.items()):
         pinned = sum(1 for c in comps if c.version)
         print(f"  {src}: {len(comps)} entries, {pinned} pinned")
+    for d, files in sorted(res.excluded.items()):
+        print(f"  left out: {d}/ ({len(files)} manifest file(s)); --include {d} scans it")
     unpinned = sum(1 for c in res.components if c.ecosystem != "docker" and not c.version)
     if unpinned:
         print(f"  {unpinned} entries have no exact version and cannot be matched to advisories")
@@ -131,6 +141,8 @@ def cmd_report(a) -> int:
 
 def cmd_apply(a) -> int:
     root, cfg, fetcher, res = _scan(a)
+    if a.test_timeout:
+        cfg["test_timeout"] = a.test_timeout
     p = planmod.build_plan(res, fetcher)
     print(f"scan: {len(res.findings)} findings in {res.seconds}s; plan: {len(p.groups)} groups, {len(p.deferred)} deferred")
     print(planmod.plan_text(p))
@@ -153,7 +165,8 @@ def cmd_apply(a) -> int:
     residual = residual_box.get("r")
     ev = report.write_all(a.out_dir, res, p, applied, residual, offline=a.offline)
     s = ev["summary"]
-    print(f"found {s['findings']}, groups kept {s.get('groups_kept', 0)}, rolled back {s.get('groups_rolled_back', 0)}, "
+    print(f"found {s['findings']}, groups kept {s.get('groups_kept', 0)}, "
+          f"applied unverified {s.get('groups_unverified', 0)}, rolled back {s.get('groups_rolled_back', 0)}, "
           f"fixed {s.get('findings_fixed', 'n/a')}, remaining {s.get('findings_remaining', 'n/a')}, "
           f"scan {s['scan_seconds']}s, apply {s.get('apply_seconds', 0)}s")
     print(f"report: {a.out_dir}/report.md")
@@ -204,6 +217,8 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--no-git", action="store_true", help="use a temp copy instead of a git worktree")
     x.add_argument("--keep", action="store_true", help="keep the workspace directory for inspection")
     x.add_argument("--no-docker", action="store_true", help="skip container smoke checks")
+    x.add_argument("--test-timeout", type=int, default=None, metavar="SECONDS",
+                   help='seconds the test command may run (default 1800, or "test_timeout" in rollguard.json)')
     x.set_defaults(fn=cmd_apply)
 
     d = sub.add_parser("db", help="download OSV ecosystem exports for offline use")

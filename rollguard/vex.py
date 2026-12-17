@@ -4,6 +4,8 @@
   found no path to the package. The impact statement names the method, so a
   reader knows this is a static import check and not a call graph proof.
 - fixed when a verified group upgraded the package (product = the new version).
+  When the group was applied but nothing verified it, the statement carries a
+  status_notes line saying so.
 - affected + action_statement for everything else (deferred, rolled back).
 """
 from __future__ import annotations
@@ -12,6 +14,7 @@ import hashlib
 import json
 
 from . import __version__
+from .prioritize import reconcile
 import time
 import uuid
 
@@ -22,16 +25,21 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
     """residual: ScanResult of the remediated workspace, the ground truth for 'fixed'."""
     fixed: dict[tuple[str, str], tuple[str, set]] = {}
     rolled: dict[str, str] = {}
+    unverified: dict[str, str] = {}
     if apply_result is not None:
         for gr in apply_result.groups:
             for ch in gr.changes:
-                if gr.outcome == "kept":
+                if gr.outcome in ("kept", "unverified"):
                     fixed[(ch["package"], ch["current"])] = (ch["target"], set(ch["remaining"]))
+                    if gr.outcome == "unverified":
+                        unverified[ch["package"]] = gr.reason
                 else:
                     rolled.setdefault(ch["package"], gr.reason)
     product = f"pkg:generic/{project}"
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     statements = []
+    # the same pairing the report summary uses, so "fixed" here and "findings fixed" there agree
+    gone_ids = {id(f) for f in reconcile(findings, residual.findings)[0]} if residual is not None else set()
     for f in findings:
         name = f.cves[0] if f.cves else f.id
         vuln = {"name": name, "aliases": [i for i in f.ids if i != name]}
@@ -40,16 +48,20 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
         target, open_ids = fixed.get((f.package, f.version), (None, set()))
         gone = False
         if residual is not None:
-            open_keys = {(r.package.lower(), i) for r in residual.findings for i in r.ids}
-            gone = not any((f.package.lower(), i) in open_keys for i in f.ids)
+            gone = id(f) in gone_ids
             if gone and not target:
-                target = next((c.version for c in residual.components
+                target = next((c.version for c in sorted(residual.components, key=lambda c: c.source != f.source)
                                if c.name == f.package and c.ecosystem == f.ecosystem), None)
         elif target:
             gone = not (open_ids & set(f.ids))
         if gone and target and target != f.version:
             st["products"] = [{"@id": product, "subcomponents": [{"@id": sub.replace("@" + f.version, "@" + target)}]}]
             st["status"] = "fixed"
+            gap = unverified.get(f.package) or (f.kind == "os-package" and next(
+                (why for pkg, why in unverified.items() if f.image.startswith(pkg.removeprefix("library/") + ":")), ""))
+            if gap:
+                st["status_notes"] = f"Applied, unverified: {gap}. The rescan no longer matches the advisory, but " \
+                                     f"no test or smoke check exercised the change."
         elif f.reach["status"] == "not-imported":
             st["products"] = [{"@id": product, "subcomponents": [{"@id": sub}]}]
             st["status"] = "not_affected"

@@ -4,6 +4,7 @@ the tail of its output, which goes straight into the evidence report.
 """
 from __future__ import annotations
 
+import contextlib
 import difflib
 import os
 import shutil
@@ -68,24 +69,42 @@ def _run(name: str, argv: list[str], cwd: Path, timeout: int = 900, env: dict | 
         out = scrub(r.stdout + r.stderr, cwd)
         return StepResult(name, r.returncode == 0, round(time.perf_counter() - t0, 2),
                           f"exit {r.returncode}: {' '.join([Path(argv[0]).stem] + argv[1:6])}", out[-TAIL:])
-    except (OSError, subprocess.TimeoutExpired) as e:
+    except subprocess.TimeoutExpired as e:
+        tail = e.output if isinstance(e.output, str) else (e.output or b"").decode("utf-8", "replace")
+        return StepResult(name, False, round(time.perf_counter() - t0, 2),
+                          f"timed out after {timeout}s: {' '.join([Path(argv[0]).stem] + argv[1:6])}"
+                          + (' (raise "test_timeout" or pass --test-timeout)' if name == "tests" else ""),
+                          scrub(tail, cwd)[-TAIL:])
+    except OSError as e:
         return StepResult(name, False, round(time.perf_counter() - t0, 2), f"{type(e).__name__}: {e}")
 
 
+class IsolationError(RuntimeError):
+    """The virtual environment could not be made, so nothing may run in its place."""
+
+
 class Verifier:
-    def __init__(self, project: Path, cfg: dict, use_docker: bool | None = None):
+    def __init__(self, project: Path, cfg: dict, use_docker: bool | None = None,
+                 requirements: list[str] | None = None):
         self.project = Path(project)
         self.cfg = cfg
         self.kind = "python" if any(self.project.glob("requirements*.txt")) else \
             "node" if (self.project / "package.json").exists() else \
             "python" if self._pyproject_deps() else "other"
         self.venv = self.project / ".rollguard-venv"
+        self.test_timeout = int(cfg.get("test_timeout") or 1800)
         smoke = cfg["smoke"]
         dockerfile = self.project / smoke.get("dockerfile", "Dockerfile")
         want = smoke.get("enabled", "auto")
         self.smoke_on = dockerfile.exists() and (want is True or (want == "auto" and (
             use_docker if use_docker is not None else docker_available())))
+        self.smoke_off = "" if self.smoke_on else (
+            f"there is no {smoke.get('dockerfile', 'Dockerfile')}" if not dockerfile.exists() else
+            "smoke.enabled is false" if want is False else "docker was not available or --no-docker was given")
         self.npm = shutil.which("npm") or "npm"
+        self.requirements = self._requirement_files(requirements or [])
+        if self.requirements and self.kind == "other":
+            self.kind = "python"
 
     # ------------------------------------------------------------- helpers
     def _pyproject_deps(self) -> list[str]:
@@ -98,56 +117,218 @@ class Verifier:
             return []
         return [e.strip() for _, e, _ in sbom.pyproject_entries(path) if e.strip() and not e.strip().startswith("-")]
 
+    def _includes(self, rel: str, seen: set | None = None) -> set[str]:
+        """Requirements files that `rel` pulls in with -r, at any depth, relative to the project."""
+        seen = seen if seen is not None else set()
+        path = self.project / rel
+        if not path.is_file():
+            return seen
+        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.split(" #", 1)[0].strip()
+            for flag in ("-r", "--requirement"):
+                if line.startswith(flag + " ") or line.startswith(flag + "="):
+                    inc = (Path(rel).parent / line[len(flag):].lstrip(" =").strip()).as_posix()
+                    inc = os.path.normpath(inc).replace("\\", "/")
+                    if inc not in seen and inc != rel:
+                        seen.add(inc)
+                        self._includes(inc, seen)
+        return seen
+
+    def _requirement_files(self, touched: list[str]) -> list[str]:
+        """Requirements files the install step installs, in a stable order.
+
+        The first requirements*.txt in the project root, as before, then every requirements file
+        the plan changes, sorted. A file another one already includes with -r is left to pip.
+        "install_requirements" in rollguard.json replaces the whole list.
+        """
+        explicit = self.cfg.get("install_requirements")
+        if explicit:
+            return [str(x) for x in explicit]
+        root = sorted(p.name for p in self.project.glob("requirements*.txt"))[:1]
+        want = root + sorted(t for t in set(touched) if t not in root and (self.project / t).is_file())
+        covered: set[str] = set()
+        for f in want:
+            covered |= self._includes(f)
+        return [f for f in want if f not in covered]
+
+    def _uv_export(self) -> "StepResult | str":
+        """With a uv.lock in the root and uv installed: the locked set as a requirements file, so the
+        tests run against what the lock pins. "" when there is nothing to export."""
+        uv = shutil.which("uv")
+        if not uv or not (self.project / "uv.lock").is_file():
+            return ""
+        out = self.venv / "uv-locked.txt"
+        r = _run("install", [uv, "export", "--frozen", "--no-emit-project", "--no-hashes", "-o", str(out)],
+                 self.project, 300)
+        return str(out) if r.ok else r
+
+    def relock(self, changes) -> StepResult | None:
+        """Regenerate uv.lock for the changes that need it and check the lock moved where the plan said.
+
+        Runs `uv lock --upgrade-package name==target` in the lock's directory: uv re-resolves from
+        pyproject.toml, so a transitive package moves without any manifest edit and a direct one
+        after its pin was edited. A lock that keeps the old version fails the step.
+        """
+        by_lock: dict[str, list] = {}
+        for ch in changes:
+            for lock in getattr(ch, "relock", []):
+                by_lock.setdefault(lock, []).append(ch)
+        if not by_lock:
+            return None
+        uv = shutil.which("uv")
+        if not uv:
+            return StepResult("relock", False, 0.0, "uv is not installed, so uv.lock cannot be regenerated")
+        last = None
+        for lock, chs in sorted(by_lock.items()):
+            argv = [uv, "lock"] + [a for ch in chs for a in ("--upgrade-package", f"{ch.package}=={ch.target}")]
+            last = _run("relock", argv, (self.project / lock).parent, 900)
+            if not last.ok:
+                return last
+            have: dict[str, set] = {}
+            for c in sbom.parse_uv_lock(self.project / lock, self.project):
+                have.setdefault(sbom.normalize_pypi(c.name), set()).add(c.version)
+            for ch in chs:
+                got = have.get(sbom.normalize_pypi(ch.package), set())
+                if ch.target not in got:
+                    last.ok = False
+                    last.detail = (f"uv lock left {ch.package} at {', '.join(sorted(got)) or 'no version'} in {lock} "
+                                   f"instead of {ch.target}; another constraint holds it there")
+                    return last
+        return last
+
     @property
     def python(self) -> str:
         sub = "Scripts/python.exe" if os.name == "nt" else "bin/python"
         return str(self.venv / sub)
 
+    def ensure_venv(self) -> StepResult | None:
+        """Create the project's virtual environment if it is missing. Returns a failed step when it cannot be made.
+
+        Python never runs from the interpreter Rollguard itself runs in: with "install": false the
+        environment is still created, just left empty, so a test command that installs packages
+        writes into the workspace and not into the host.
+        """
+        if Path(self.python).exists():
+            return None
+        r = _run("venv", [sys.executable, "-m", "venv", str(self.venv)], self.project, 300)
+        if r.ok and Path(self.python).exists():
+            return None
+        r.ok = False
+        r.detail = ("could not create the virtual environment .rollguard-venv, and Rollguard does not fall back to "
+                    f"the host interpreter; nothing was run ({r.detail})")
+        return r
+
+    def _uses_python(self) -> bool:
+        cmds = [self.cfg.get("test_command") or [], self.cfg.get("behaviour_command") or []]
+        return self.kind == "python" or any("{python}" in argv for argv in cmds)
+
+    @contextlib.contextmanager
+    def _activated(self):
+        """Run project commands with the virtual environment first on PATH, so a bare `python`, `pip`
+        or `pytest` in a test command resolves inside it and not in the host."""
+        if not Path(self.python).exists():
+            yield
+            return
+        saved = {k: os.environ.get(k) for k in ("PATH", "VIRTUAL_ENV", "PYTHONHOME")}
+        os.environ["VIRTUAL_ENV"] = str(self.venv)
+        os.environ["PATH"] = str(Path(self.python).parent) + os.pathsep + (saved["PATH"] or "")
+        os.environ.pop("PYTHONHOME", None)
+        try:
+            yield
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
     def _expand(self, argv: list[str]) -> list[str]:
-        py = self.python if Path(self.python).exists() else sys.executable
-        return [py if a == "{python}" else self.npm if a == "{npm}" else a for a in argv]
+        if "{python}" in argv and not Path(self.python).exists():
+            bad = self.ensure_venv()
+            if bad is not None:
+                raise IsolationError(bad.detail)
+        return [self.python if a == "{python}" else self.npm if a == "{npm}" else a for a in argv]
 
     # ------------------------------------------------------------- steps
     def install(self) -> StepResult | None:
+        if self._uses_python():
+            bad = self.ensure_venv()   # also when "install" is false: tests must not reach the host interpreter
+            if bad is not None:
+                return bad
         if not self.cfg.get("install", True):
             return None
         if self.kind == "python":
-            if not Path(self.python).exists():
-                r = _run("venv", [sys.executable, "-m", "venv", str(self.venv)], self.project, 300)
-                if not r.ok:
-                    return r
             pip = [self.python, "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-input"]
-            reqs = sorted(self.project.glob("requirements*.txt"))
-            # pyproject.toml's declared dependencies are installed too, without building the project,
-            # so a pin edited there is really installed and tested, next to requirements or alone
-            argv = (["-r", reqs[0].name] if reqs else []) + self._pyproject_deps()
-            if not argv:
+            # one pip run per requirements file, in a stable order, so every file the plan changes is
+            # really installed and two files that pin differently do not make the resolver give up
+            batches = [["-r", f] for f in self.requirements]
+            exported = self._uv_export()
+            if isinstance(exported, StepResult):
+                return exported
+            if exported:
+                batches.insert(0, ["-r", exported])   # the locked set stands in for the loose pyproject list
+            elif batches:
+                # pyproject.toml's declared dependencies are installed too, without building the project,
+                # so a pin edited there is really installed and tested, next to requirements or alone
+                batches[0] += self._pyproject_deps()
+            elif self._pyproject_deps():
+                batches = [self._pyproject_deps()]
+            if not batches:
                 return None
-            return _run("install", pip + argv, self.project, 900)
+            total, last = 0.0, None
+            for argv in batches:
+                last = _run("install", pip + argv, self.project, 900)
+                total += last.seconds
+                if not last.ok:
+                    last.detail += f" (while installing {argv[1] if argv[0] == '-r' else 'pyproject.toml dependencies'})"
+                    break
+            last.seconds = round(total, 2)
+            if last.ok and len(batches) > 1:
+                last.detail += f"; {len(batches)} passes: " + ", ".join(
+                    "uv.lock" if b[1] == exported else b[1] for b in batches)
+            return last
         if self.kind == "node":
             return _run("install", [self.npm, "install", "--no-audit", "--no-fund", "--loglevel=error"],
                         self.project, 900)
         return None
 
     def tests(self) -> StepResult | None:
+        if self._uses_python():
+            bad = self.ensure_venv()
+            if bad is not None:
+                return bad
+        try:
+            with self._activated():
+                return self._tests()
+        except IsolationError as e:
+            return StepResult("isolation", False, 0.0, str(e))
+
+    def _tests(self) -> StepResult | None:
         argv = self.cfg.get("test_command")
         if argv:
-            return _run("tests", self._expand(argv), self.project, 1800)
+            return _run("tests", self._expand(argv), self.project, self.test_timeout)
         if self.kind == "python":
             start = "tests" if (self.project / "tests").is_dir() else "."
-            py = self.python if Path(self.python).exists() else sys.executable
-            return _run("tests", [py, "-m", "unittest", "discover", "-s", start, "-t", "."], self.project, 1800)
+            return _run("tests", [self.python, "-m", "unittest", "discover", "-s", start, "-t", "."], self.project,
+                        self.test_timeout)
         if self.kind == "node":
             import json
             pkg = json.loads((self.project / "package.json").read_text(encoding="utf-8"))
             if "test" in pkg.get("scripts", {}):
-                return _run("tests", [self.npm, "test", "--silent"], self.project, 1800)
+                return _run("tests", [self.npm, "test", "--silent"], self.project, self.test_timeout)
         return None
 
     def behaviour(self) -> tuple[StepResult | None, str | None]:
-        argv = self.cfg.get("behaviour_command")
-        if not argv:
+        if not self.cfg.get("behaviour_command"):
             return None, None
+        try:
+            with self._activated():
+                return self._behaviour()
+        except IsolationError as e:
+            return StepResult("isolation", False, 0.0, str(e)), None
+
+    def _behaviour(self) -> tuple[StepResult | None, str | None]:
+        argv = self.cfg.get("behaviour_command")
         t0 = time.perf_counter()
         try:
             p = subprocess.run(self._expand(argv), cwd=self.project, capture_output=True, text=True,
@@ -206,8 +387,14 @@ class Verifier:
             subprocess.run(["docker", "rmi", "-f", tag], capture_output=True, timeout=120)
 
     # ------------------------------------------------------------- all together
-    def run(self, baseline_behaviour: str | None = None, with_smoke: bool = True) -> Verification:
+    def run(self, baseline_behaviour: str | None = None, with_smoke: bool = True, changes=None) -> Verification:
         v = Verification(ok=True)
+        lock = self.relock(changes or [])
+        if lock is not None:
+            v.steps.append(lock)
+            if not lock.ok:
+                v.ok = False
+                return v
         for step in (self.install, self.tests):
             r = step()
             if r is None:

@@ -105,3 +105,40 @@ def score_finding(f: Finding) -> Finding:
 
 def reach_dict(r: Reach) -> dict:
     return {"status": r.status, "detail": r.detail, "evidence": r.evidence}
+
+
+def reconcile(before: list, after: list) -> tuple[list, list, list]:
+    """Pair the findings of a scan with those of the rescan: (fixed, still open, new).
+
+    A finding is one advisory on one package in one manifest. It is still open when the rescan
+    has a finding for the same package in the same file that shares an advisory id; each rescan
+    finding is paired at most once. So the same advisory in requirements.txt and in uv.lock is
+    two findings, and fixing one of them counts as one fixed and one still open.
+
+    Always: len(fixed) + len(still open) == len(before) and
+    len(still open) + len(new) == len(after). `still open` holds the rescan's findings.
+    """
+    pool = list(after)
+    fixed, still = [], []
+
+    def same(f, r) -> bool:
+        return (f.ecosystem.split(":")[0] == r.ecosystem.split(":")[0] and f.package.lower() == r.package.lower()
+                and f.source == r.source and bool(set(f.ids) & set(r.ids)))
+
+    left = []
+    for f in before:   # first the copies that did not move at all, so a moved copy cannot take their place
+        hit = next((r for r in pool if same(f, r) and r.version == f.version), None)
+        if hit is None:
+            left.append(f)
+        else:
+            pool.remove(hit)
+            still.append(hit)
+    for f in left:
+        hit = next((r for r in pool if same(f, r)), None)
+        if hit is None:
+            fixed.append(f)
+        else:
+            pool.remove(hit)
+            still.append(hit)
+    return fixed, still, pool
+

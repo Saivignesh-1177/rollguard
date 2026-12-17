@@ -46,12 +46,19 @@ def load_candidates(path: Path) -> list[dict]:
             raise ValueError(f"bad repo: {c.get('repo')!r}")
         c.setdefault("path", ".")
         c["slug"] = c["repo"].replace("/", "__")
+        # optional per-candidate setup; each value reaches the workflow, so each is checked here
+        if not re.fullmatch(r"3\.\d{1,2}", c.setdefault("python", "3.12")):
+            raise ValueError(f"{c['repo']}: bad python version: {c['python']!r}")
+        if not all(re.fullmatch(r"[a-z0-9][a-z0-9.+-]*", pkg) for pkg in c.setdefault("apt", "").split()):
+            raise ValueError(f"{c['repo']}: bad apt package list: {c['apt']!r}")
+        if c.setdefault("install", "true") not in ("true", "false"):
+            raise ValueError(f"{c['repo']}: install must be true or false: {c['install']!r}")
     return items
 
 
 def matrix(cands: list[dict], only: str = "") -> list[dict]:
     want = {x.strip().lower() for x in only.split(",") if x.strip()}
-    keep = ("repo", "ref", "path", "test", "slug")
+    keep = ("repo", "ref", "path", "test", "slug", "python", "apt", "install")
     return [{k: c.get(k, "") for k in keep} for c in cands if not want or c["repo"].lower() in want]
 
 
