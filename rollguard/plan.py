@@ -851,8 +851,9 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
             comp = it["comp"]
             name, target, home, current = comp.name, it["target"], comp.source, comp.version
         me = normalize_pypi(name)
-        if it["kind"] == "blocked" and claimed.get((me, home)) == target:
-            continue   # an earlier set already moves this very pin to the fix, as a pin installed with its lead
+        moved_to = claimed.get((me, home))
+        if it["kind"] == "blocked" and moved_to and versions.compare("PyPI", moved_to, target) >= 0:
+            continue   # an earlier set already moves this very pin to the fix or past it, as a pin installed with its lead
         # only the manifests installed with this one: a file that pins anything differently is another environment
         mine = {n: [c for c in cs if together(c.source, home)] for n, cs in pins.items()}
         mine = {n: cs for n, cs in mine.items() if cs}
