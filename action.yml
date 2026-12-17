@@ -19,7 +19,7 @@ inputs:
     required: false
     default: ""
   report-dir:
-    description: "Where report.md, evidence.json, vex.openvex.json, sbom.cdx.json and summary.md are written. Empty uses $RUNNER_TEMP/rollguard-report, outside the checkout, so the report does not make the tree dirty and apply can use a git worktree."
+    description: "Where report.md, evidence.json, vex.openvex.json, vex.csaf.json, sbom.cdx.json and summary.md are written. Empty uses $RUNNER_TEMP/rollguard-report, outside the checkout, so the report does not make the tree dirty and apply can use a git worktree."
     required: false
     default: ""
   offline:

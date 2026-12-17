@@ -7,11 +7,19 @@
   When the group was applied but nothing verified it, the statement carries a
   status_notes line saying so.
 - affected + action_statement for everything else (deferred, rolled back).
+
+to_csaf() maps the same statements onto an OASIS CSAF 2.0 document with the
+VEX profile (csaf_vex, https://docs.oasis-open.org/csaf/csaf/v2.0/os/csaf-v2.0-os.html
+section 4.5): not_affected -> known_not_affected with the
+vulnerable_code_not_in_execute_path flag and the impact statement as an
+impact threat, fixed -> fixed, affected -> known_affected with the action
+statement as a vendor_fix remediation.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 from . import __version__
 from .prioritize import reconcile
@@ -87,3 +95,122 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
         "statements": statements,
     }
 
+
+
+CSAF_NAMESPACE = "https://github.com/Saivignesh-1177/rollguard"
+_CVE = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,}$")
+_CSAF_BUCKET = {"not_affected": "known_not_affected", "fixed": "fixed", "affected": "known_affected"}
+
+
+def _id_system(vid: str) -> str:
+    prefix = vid.split("-", 1)[0].upper()
+    return {"GHSA": "GitHub Security Advisory", "PYSEC": "PyPI Advisory Database", "GO": "Go Vulnerability Database",
+            "RUSTSEC": "RustSec Advisory Database", "OSV": "OSV"}.get(prefix, f"OSV ({prefix})")
+
+
+def _purl_name(purl: str) -> str:
+    """"pkg:pypi/flask@2.2.2" -> "flask 2.2.2", for the product's display name."""
+    body = purl.split(":", 1)[-1].split("?", 1)[0]
+    path, _, version = body.partition("@")
+    return f"{path.split('/', 1)[-1]} {version}".strip()
+
+
+def _add_once(items: list, item: dict) -> None:
+    """CSAF arrays are uniqueItems: the same package in two manifests must not repeat an entry."""
+    if item not in items:
+        items.append(item)
+
+
+def to_csaf(openvex: dict, project: str) -> dict | None:
+    """The OpenVEX document from build() as a CSAF 2.0 VEX (csaf_vex) document, or None.
+
+    Every statement keeps its product (the package purl) and its bucket, so the two files say the
+    same thing. Statements about the same vulnerability are merged into one vulnerabilities entry.
+    None when there are no statements: the csaf_vex profile requires a product tree and at least
+    one vulnerability, so a clean project gets no CSAF file rather than an invalid one. When two
+    manifests disagree about one product (affected in one, not affected in another), the product is
+    stated as known_affected only: a VEX document must not contradict itself, and the cautious
+    statement wins.
+    """
+    if not openvex["statements"]:
+        return None
+    stamp = openvex["timestamp"]
+    purls = sorted({s["products"][0]["subcomponents"][0]["@id"] for s in openvex["statements"]})
+    pid = {purl: f"ROLLGUARD-{i:04d}" for i, purl in enumerate(purls, 1)}
+    vulns: dict[str, dict] = {}
+    for st in openvex["statements"]:
+        name = st["vulnerability"]["name"]
+        purl = st["products"][0]["subcomponents"][0]["@id"]
+        product = pid[purl]
+        v = vulns.setdefault(name, {"_ids": [], "product_status": {}, "notes": []})
+        for alias in [name] + st["vulnerability"].get("aliases", []):
+            if not _CVE.match(alias) and alias not in v["_ids"]:
+                v["_ids"].append(alias)
+        bucket = _CSAF_BUCKET[st["status"]]
+        v["product_status"].setdefault(bucket, [])
+        if product not in v["product_status"][bucket]:
+            v["product_status"][bucket].append(product)
+        if st["status"] == "not_affected":
+            _add_once(v.setdefault("flags", []), {"label": st["justification"], "product_ids": [product]})
+            _add_once(v.setdefault("threats", []), {"category": "impact", "details": st["impact_statement"],
+                                                    "product_ids": [product]})
+        elif st["status"] == "affected":
+            _add_once(v.setdefault("remediations", []), {"category": "vendor_fix", "details": st["action_statement"],
+                                                         "product_ids": [product]})
+        if st.get("status_notes"):
+            _add_once(v["notes"], {"category": "other", "title": f"Status of {_purl_name(purl)}",
+                                   "text": st["status_notes"]})
+    vulnerabilities = []
+    for name in sorted(vulns):
+        v = vulns[name]
+        status = v["product_status"]
+        both = set(status.get("known_affected", [])) & set(status.get("known_not_affected", []))
+        if both:
+            status["known_not_affected"] = [p for p in status["known_not_affected"] if p not in both]
+            if not status["known_not_affected"]:
+                del status["known_not_affected"]
+            for key in ("flags", "threats"):
+                kept = [x for x in v.get(key, []) if not set(x["product_ids"]) & both]
+                if kept:
+                    v[key] = kept
+                else:
+                    v.pop(key, None)
+        out: dict = {}
+        if _CVE.match(name):
+            out["cve"] = name
+        if v["_ids"]:
+            out["ids"] = [{"system_name": _id_system(i), "text": i} for i in v["_ids"]]
+        out["notes"] = [{"category": "description", "title": "Rollguard assessment",
+                         "text": f"Status of {name} in {project} as found by Rollguard's scan, import check and "
+                                 f"verified remediation."}] + v["notes"]
+        out["product_status"] = v["product_status"]
+        for key in ("flags", "threats", "remediations"):
+            if key in v:
+                out[key] = v[key]
+        vulnerabilities.append(out)
+    tracking_id = "rollguard-vex-" + openvex["@id"].rsplit(":", 1)[-1]
+    return {
+        "document": {
+            "category": "csaf_vex",
+            "csaf_version": "2.0",
+            "lang": "en",
+            "title": f"Rollguard VEX for {project}",
+            "publisher": {"category": "other", "name": openvex["author"], "namespace": CSAF_NAMESPACE},
+            "notes": [{"category": "general", "title": "Reachability",
+                       "text": "known_not_affected statements come from a static import scan: no import path to the "
+                               "package was found. It is an import-level check, not a call graph proof."}],
+            "tracking": {
+                "id": tracking_id,
+                "status": "final",
+                "version": "1",
+                "initial_release_date": stamp,
+                "current_release_date": stamp,
+                "revision_history": [{"date": stamp, "number": "1", "summary": "Initial version."}],
+                "generator": {"date": stamp, "engine": {"name": "rollguard", "version": __version__}},
+            },
+        },
+        "product_tree": {"full_product_names": [
+            {"name": _purl_name(purl), "product_id": pid[purl],
+             "product_identification_helper": {"purl": purl}} for purl in purls]},
+        "vulnerabilities": vulnerabilities,
+    }
