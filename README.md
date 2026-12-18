@@ -150,7 +150,7 @@ python -m rollguard apply path/to/project --out-dir out  # worktree, verify, rol
 
 | step | how |
 |---|---|
-| **scan** | SBOM from `requirements*.txt`, `poetry.lock`, `uv.lock`, `pyproject.toml` (`[project]` dependencies, when there is no `poetry.lock` or `uv.lock`), `package-lock.json` (v1 to v3), `package.json`, `go.mod`, Dockerfile `FROM` lines; `syft` output merged in when installed. Base images are run once with `docker run --network none` to read the apk or dpkg database. Matched against OSV, online (`api.osv.dev`, cached) or fully offline from OSV's `<ECOSYSTEM>/all.zip` exports. Exports a CycloneDX 1.5 SBOM. |
+| **scan** | SBOM from `requirements*.txt`, `poetry.lock`, `uv.lock`, `pyproject.toml` (`[project]` dependencies, `[project.optional-dependencies]`, `[dependency-groups]` and `[tool.uv] dev-dependencies`, when there is no `poetry.lock` or `uv.lock`), `package-lock.json` (v1 to v3), `package.json`, `go.mod`, Dockerfile `FROM` lines; `syft` output merged in when installed. Base images are run once with `docker run --network none` to read the apk or dpkg database. Matched against OSV, online (`api.osv.dev`, cached) or fully offline from OSV's `<ECOSYSTEM>/all.zip` exports. Exports a CycloneDX 1.5 SBOM. |
 | **prioritize** | 0 to 100 score: CVSS 3.x base score computed from the vector (up to 40), CISA KEV membership or FIRST EPSS probability (up to 35), import-level reachability for Python and JavaScript (up to 15), internet exposure from `rollguard.json` (10). No import path halves the total. Every score comes with a sentence per component. |
 | **VEX** | OpenVEX v0.2.0: `not_affected` with `vulnerable_code_not_in_execute_path` when nothing imports the package, `fixed` when a rescan confirms the fix, `affected` with an action statement otherwise. |
 | **plan** | For each package, the lowest version that no OSV record marks as affected, filtered by declared constraints and by the `requires_dist` of the other pinned packages. Patch and minor bumps in one manifest form one low-risk group. Each major upgrade is its own risky group with a same-major fallback. Majors that only work together (Flask 3.1 needs Werkzeug 3.1) are coupled into one group. Base images move to the newest tag in the same version line and variant. Everything is shown as a unified diff first. |
@@ -461,8 +461,10 @@ development-only can be `not-imported`. Development-only means:
 
 - `devDependencies` in package.json and entries marked `dev` in
   package-lock.json, unless the project also names the package as a peer
-- an extra in `[project.optional-dependencies]` named for development work,
-  such as `dev` or `test`; any other extra is a feature used at run time
+- an extra in `[project.optional-dependencies]`, or a group in
+  `[dependency-groups]`, named for development work, such as `dev` or `test`;
+  any other extra or group may be used at run time
+- `[tool.uv] dev-dependencies`
 - the `dev` category in a poetry.lock that records categories
 - a requirements file named for development work: `requirements-dev.txt`,
   `dev-requirements.txt`, `requirements/test.txt`, unless a runtime
@@ -721,6 +723,37 @@ dry run inside the project's virtual environment (`pip install --dry-run -r
 message, any other dry run failure is recorded as inconclusive and install
 and the tests decide.
 
+A set stays inside one environment. Two manifests that pin some package at
+different versions cannot be installed together (a `requirements-docs.txt`
+with its own old pytest next to `requirements-dev.txt`), so a pin in one
+neither blocks a fix in the other nor moves with it; each file gets its own
+set when it has its own fix to make. Manifests that pin nothing differently
+count as installed together: there the same pin of the package being fixed
+moves in every file, in the same group. A base file can be installed with
+two files that are never installed with each other (`requirements.txt` with
+the dev file, and with the docs file). When the pins that would have to move
+sit in both, no single install can verify them as one group, so the set is
+not built: the fix is planned alone or deferred, and its reason names the two
+files. The same holds when a second file the set would edit is also installed
+with a pin that refuses the move; the reason then names that pin.
+
+The pass knows what the rest of the plan does. Blocked fixes are solved
+first, and a dependent that has to move is tried at the version the plan
+already moves it to before the lowest-first search: filelock's fix needs a
+virtualenv that accepts filelock 4, and the virtualenv major the plan makes
+anyway is that release, so both go into one set with the distlib,
+platformdirs and packaging pins that virtualenv release needs. The
+lowest-first search reads at most 40 releases of one dependent, then the
+newest one; a deferral after that says how many releases were not checked
+and never claims that none exists. A planned upgrade whose own set cannot be
+worked out is still tried alone, and its reason says why.
+
+The same pin moving to the same target in two manifests that are installed
+together (`setuptools==80.10.1` in `requirements-bootstrap.txt` and in
+`requirements.txt`) is one change with two edit sites, in one group. It is
+kept or rolled back in both files, so the files never end up disagreeing and
+a file is not reported as verified while the same upgrade fails next to it.
+
 A pin with its own planned upgrade is checked at the version the plan moves
 it to, not only at the one it has today. If B's own fix (1.5) requires `A<2`
 while A is being fixed at 2.1, the two are not put in one install: B moves on
@@ -734,9 +767,10 @@ A fallback can hold fixes that do not depend on each other (the same-major
 step of the lead, a companion's own fix). When a fallback fails it is split
 like any other failed group, so the member that passes alone is kept.
 
-When there is no solution the fix is deferred with the exact constraint:
-`co-upgrade not possible: B 1.0 requires A<2 and no newer B release accepts
-A 2.1`. A set is limited to 4 pins (`policy.co_upgrade_max`);
+When there is no solution the fix is deferred with the exact constraint, and
+with the file and line of the pin that blocks: `co-upgrade not possible: B 1.0
+requires A<2 and no newer B release accepts A 2.1; the blocking pin is B==1.0
+in requirements-dev.txt:7`. A set is limited to 6 pins (`policy.co_upgrade_max`);
 `"policy": {"co_upgrade": false}` switches the pass off. A set that needs a
 major upgrade of a package nothing imports is deferred by policy like any
 other unreachable major. A requirement the current pin already breaks comes
@@ -769,7 +803,11 @@ consistent:
   command; apply rolls the group back if uv refuses or leaves the old version.
   Without `uv` on PATH the entry is deferred with that command as the reason.
   A pin in `pyproject.toml` is never edited next to a `uv.lock` that cannot be
-  regenerated.
+  regenerated. The pin can sit in any dependency array of `pyproject.toml`:
+  `[project] dependencies`, `[project.optional-dependencies]`, a PEP 735
+  `[dependency-groups]` group or `[tool.uv] dev-dependencies`. Only the
+  version characters change; quotes, markers, comments and
+  `{include-group = "..."}` entries stay as they are.
 - `poetry.lock` entries are upgraded with `poetry update --lock <package>`
   when `poetry` is on PATH (see "Partial fixes and Poetry locks" below);
   without it they are deferred with that command as the reason.
@@ -989,7 +1027,10 @@ CI runs them on Python 3.10 and 3.12 with actions pinned by SHA.
   version, that is one component and one finding (the finding's `also_declared` names the
   `pyproject.toml` line), and a plan edits both files together. Different versions stay separate.
   Verification installs `pyproject.toml`'s declared dependencies (optional groups included) along
-  with `requirements*.txt`, without building the project, so an edited pin is really tested. A
+  with `requirements*.txt`, without building the project, so an edited pin is really tested. Of the
+  development groups (`[dependency-groups]`, `[tool.uv] dev-dependencies`) only the pins a group of
+  the plan edited are installed that way: the project's own tooling installs the rest, and two
+  groups need not fit in one environment. A
   `pyproject.toml` with no `[project]` dependencies (tool config only) doesn't make a project
   Python, and `package.json` keeps precedence over it. A pin that can't be edited in place is
   deferred with the reason.

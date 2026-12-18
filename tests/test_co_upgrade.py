@@ -179,12 +179,14 @@ class TargetNeedsANewerPin(Case):
         real = plan.co_upgrade
 
         def failing_late(p, scan, fetcher, pins, blocked, leads, low, risky):
-            class Pins(dict):       # raises once webclient has been taken out of its own group
-                def __getitem__(self, k):
-                    if not any(c.package == "webclient" for chs in low.values() for c in chs):
-                        raise RuntimeError("late")
-                    return dict.__getitem__(self, k)
-            return real(p, scan, fetcher, Pins(pins), blocked, leads, low, risky)
+            norm = plan.normalize_pypi
+
+            def late(name):         # raises once webclient has been taken out of its own group
+                if not any(c.package == "webclient" for chs in low.values() for c in chs):
+                    raise RuntimeError("late")
+                return norm(name)
+            with mock.patch.object(plan, "normalize_pypi", late):
+                return real(p, scan, fetcher, pins, blocked, leads, low, risky)
         with mock.patch.object(plan, "co_upgrade", failing_late):
             p = self.plan(self.WORLD, self.FILES)
         self.assertIn("co-upgrade pass failed (RuntimeError: late)", p.notes[0])
