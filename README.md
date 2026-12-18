@@ -676,6 +676,20 @@ dry run inside the project's virtual environment (`pip install --dry-run -r
 message, any other dry run failure is recorded as inconclusive and install
 and the tests decide.
 
+A set stays inside one environment. Two manifests that pin some package at
+different versions cannot be installed together (a `requirements-docs.txt`
+with its own old pytest next to `requirements-dev.txt`), so a pin in one
+neither blocks a fix in the other nor moves with it; each file gets its own
+set when it has its own fix to make. Manifests that pin nothing differently
+count as installed together: there the same pin of the package being fixed
+moves in every file, in the same group. A base file can be installed with
+two files that are never installed with each other (`requirements.txt` with
+the dev file, and with the docs file). When the pins that would have to move
+sit in both, no single install can verify them as one group, so the set is
+not built: the fix is planned alone or deferred, and its reason names the two
+files. The same holds when a second file the set would edit is also installed
+with a pin that refuses the move; the reason then names that pin.
+
 A pin with its own planned upgrade is checked at the version the plan moves
 it to, not only at the one it has today. If B's own fix (1.5) requires `A<2`
 while A is being fixed at 2.1, the two are not put in one install: B moves on
@@ -689,9 +703,10 @@ A fallback can hold fixes that do not depend on each other (the same-major
 step of the lead, a companion's own fix). When a fallback fails it is split
 like any other failed group, so the member that passes alone is kept.
 
-When there is no solution the fix is deferred with the exact constraint:
-`co-upgrade not possible: B 1.0 requires A<2 and no newer B release accepts
-A 2.1`. A set is limited to 4 pins (`policy.co_upgrade_max`);
+When there is no solution the fix is deferred with the exact constraint, and
+with the file and line of the pin that blocks: `co-upgrade not possible: B 1.0
+requires A<2 and no newer B release accepts A 2.1; the blocking pin is B==1.0
+in requirements-dev.txt:7`. A set is limited to 4 pins (`policy.co_upgrade_max`);
 `"policy": {"co_upgrade": false}` switches the pass off. A set that needs a
 major upgrade of a package nothing imports is deferred by policy like any
 other unreachable major. A requirement the current pin already breaks comes
