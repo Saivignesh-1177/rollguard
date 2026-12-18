@@ -181,15 +181,19 @@ class OnePinOneEdit(Case):
 
     def test_a_set_takes_its_pin_out_of_a_fold_and_the_other_file_keeps_its_fix(self):
         # proves no line is edited twice and no fix is lost when a set needs one of two files with the same pin:
-        # lead (c) is installed with b and not with a, and needs plug 1.2 where the plan moves plug to 1.1
+        # lead (c) is installed with b and not with a, and needs plug 1.2 where the plan moves plug to 1.1.
+        # b is also installed with a, which keeps plug at 1.1, so the set cannot take b's pin to 1.2 (the two
+        # would disagree): plug stays folded and lead is planned alone, saying why
         for first, second in (("a", "b"), ("b", "a")):      # either file may be the one that held the folded change
             with self.subTest(first=first):
                 p = self.plan(self.WORLD, {
                     f"requirements-{first}.txt": "plug==1.0\nx==1.0\n", f"requirements-{second}.txt": "plug==1.0\n",
                     "requirements-c.txt": "lead==1.0\nx==2.0\n", **self.APP})
                 self.assertEqual(self.sites(p), sorted([(f"requirements-{first}.txt", "plug", "1.1"),
-                                                        (f"requirements-{second}.txt", "plug", "1.2"),
+                                                        (f"requirements-{second}.txt", "plug", "1.1"),
                                                         ("requirements-c.txt", "lead", "1.1")]))
+                [lead] = [c for g in p.groups for c in g.changes if c.package == "lead"]
+                self.assertIn("planned alone", lead.reason)
 
 
 if __name__ == "__main__":
