@@ -7,7 +7,9 @@ pluggy 1.5.0. The whole group was rolled back. The fixtures are synthetic packag
 `runner` 3.3.1 publishes no requirements, as the real old release does, so only the layout of the
 files can tell the two environments apart.
 """
-from rollguard import plan
+from unittest import mock
+
+from rollguard import plan, registry
 
 from tests.test_co_upgrade import Case, World
 
@@ -86,6 +88,60 @@ class SharedBaseFile(Case):
         [g] = [g for g in p.groups if g.coupled]
         self.assertEqual(sorted(sites(g)), [("lead", "requirements.txt", "1.0", "1.1"),
                                             ("plug", "requirements-dev.txt", "1.2.0", "1.5.0")])
+
+
+class EveryFileASetEditsCanTakeIt(Case):
+    """Regression: a set was solved for the file of its fix only, then edited a second file installed with other pins."""
+
+    WORLD = World(
+        versions={"x": ["1.0", "1.1"], "z": ["1.0", "2.0"], "k": ["1.0", "2.0"], "h": ["1.0"]},
+        requires={("x", "1.1"): {"z": ">=2"}, ("h", "1.0"): {"x": "<1.1"}}, advisories=[("x", "1.1")])
+    FILES = {"requirements.txt": "x==1.0\nz==1.0\nk==1.0\n", "requirements-dev.txt": "x==1.0\n",
+             "requirements-docs.txt": "h==1.0\nk==2.0\n"}
+
+    def test_a_set_is_not_built_when_a_second_file_is_installed_with_a_pin_that_refuses_it(self):
+        # proves no group takes x to 1.1 in the dev file, which is also installed with the docs file and its h
+        p = self.plan(self.WORLD, self.FILES)
+        self.assertNotIn(("x", "requirements-dev.txt"), [(c.package, c.source) for g in p.groups for c in g.changes])
+        said = " ".join([d["reason"] for d in p.deferred] + [c.reason for g in p.groups for c in g.changes])
+        self.assertIn("requirements-dev.txt", said)
+        self.assertIn("h 1.0 requires x<1.1", said)
+
+    def test_the_set_is_built_once_that_pin_accepts_the_move(self):
+        # proves the stop is narrow: the same layout with an h that accepts x 1.1 still moves both files in one set
+        world = World(self.WORLD.versions, {**self.WORLD.requires, ("h", "1.0"): {"x": "<2"}}, self.WORLD.adv)
+        p = self.plan(world, self.FILES)
+        [g] = [g for g in p.groups if any(c.package == "x" for c in g.changes)]
+        self.assertEqual({(c.package, c.source) for c in g.changes},
+                         {("x", "requirements.txt"), ("z", "requirements.txt"), ("x", "requirements-dev.txt")})
+
+
+class MajorsMergeInsideOneEnvironment(Case):
+    """Regression: majors were merged by package name alone, across files that are never installed together."""
+
+    @staticmethod
+    def risky(*rows):
+        return [(plan.Change(ecosystem="PyPI", package=n, current=a, target=b, bump="major", source=f, line=1, reason="",
+                             clears=[], remaining=[]), None, 0.0) for n, a, b, f in rows]
+
+    def merged(self, rows, together):
+        with mock.patch.object(registry, "pypi_requires_specs",
+                               lambda f, name, version: {"plug": ">=2"} if name == "lead" else {}):
+            return sorted(sorted((m[0].package, m[0].source) for m in ms)
+                          for ms, _ in plan.couple_risky(self.risky(*rows), None, together))
+
+    def test_each_major_is_merged_with_the_companion_of_its_own_files(self):
+        # proves the pairing follows the files, whichever of the two plug upgrades is listed last
+        rows = [("lead", "1.0", "2.0", "a.txt"), ("plug", "1.0", "2.0", "a.txt"), ("plug", "1.5", "2.0", "b.txt")]
+        for order in (rows, rows[::-1]):
+            self.assertEqual(self.merged(order, lambda x, y: x == y),
+                             [[("lead", "a.txt"), ("plug", "a.txt")], [("plug", "b.txt")]])
+
+    def test_a_merge_never_joins_two_files_through_a_third(self):
+        # proves base + a and base + b stay apart when a and b are not installed together
+        rows = [("lead", "1.0", "2.0", "base.txt"), ("plug", "1.0", "2.0", "a.txt"), ("plug", "1.5", "2.0", "b.txt")]
+        for ms in self.merged(rows, lambda x, y: {x, y} != {"a.txt", "b.txt"}):
+            self.assertFalse({"a.txt", "b.txt"} <= {f for _, f in ms}, ms)
 
 
 class CoveredByAnEarlierSet(Case):

@@ -708,7 +708,7 @@ def build_plan(scan: ScanResult, fetcher: Fetcher) -> Plan:
                                  + (" (release line change)" if ch.bump == "major" else ""),
                                  risk="risky" if ch.bump == "major" else "low", kind="base-image", changes=[ch],
                                  score=top))
-    sets = couple_risky(risky, fetcher)
+    sets = couple_risky(risky, fetcher, together)
     # the dev-major lane goes last, so changes to what the application imports are settled before the tooling moves
     sets = [x for x in sets if not all(m[0].lane for m in x[0])] + [x for x in sets if all(m[0].lane for m in x[0])]
     for members, why in sets:
@@ -855,6 +855,21 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
                       also=list(comp.also_declared),
                       reason=f"moves with the fix it is coupled to: {why}")
 
+    def misfit(source: str, chs: list[Change], after) -> str:
+        """Why the pins installed with `source` cannot take what `chs` moves in them, or ""."""
+        moving = {(normalize_pypi(ch.package), ch.source, ch.current): ch.target for ch in chs}
+        env = {n: [c for c in cs if together(c.source, source)] for n, cs in pins.items()}
+        old = {n: {c.version for c in cs} for n, cs in env.items() if cs}
+        view = {n: {moving.get((n, c.source, c.version)) or after(c, moved=False) for c in env[n]} for n in old}
+        for n, to in sorted({(n, ch.target) for ch in chs for n in [normalize_pypi(ch.package)] if n in old}):
+            needs, blocker = coupgrade.solve(fetcher, {**view, n: old[n]}, n, to, max_set)
+            if needs is None:
+                return blocker
+            more = next((m.why for k, m in needs.items() if k != n), "")
+            if more:
+                return more
+        return ""
+
     items = [{"kind": "blocked", **b} for b in blocked] + \
             [{"kind": "planned", **x} for x in sorted(leads.values(), key=lambda x: (x["change"].source, x["change"].package))]
     # blocked fixes first: a planned change can still go alone, a blocked one only as part of a set, and the set
@@ -918,8 +933,8 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
         # shortcut: one more pass, not repeated until nothing changes; loop it if a trial shows a chain of these
         # Only a low planned change counts as where a pin is going: a major may be rolled back to its fallback,
         # and a fix must not be tied to it or given up for it.
-        def after(c) -> str:
-            m, own = others.get(normalize_pypi(c.name)), planned_for(c)
+        def after(c, moved: bool = True) -> str:
+            m, own = others.get(normalize_pypi(c.name)) if moved else None, planned_for(c)
             settled = own is not None and not any(own is r[0] for r in risky)
             return m.target if m and c.version in m.current else own.target if settled else c.version
         view = {n: pin_versions[n] if n == me else {after(c) for c in cs} for n, cs in mine.items()}
@@ -985,6 +1000,16 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
             if it["kind"] == "planned":
                 lead.reason += f"; planned alone: {split}"
             continue
+        # the set was solved for the pins installed with `home`; a second file it edits can be installed with others
+        refused = next(((f, b) for f in files if f != home for b in [misfit(f, chs, after)] if b), None)
+        if refused:
+            stuck = (f"{refused[0]} pins a package that has to move with it, and an environment that file is installed "
+                     f"into cannot take the move: {refused[1]}; moving it in the other file alone would leave the two "
+                     f"disagreeing")
+            defer(stuck)
+            if it["kind"] == "planned":
+                lead.reason += f"; planned alone: {stuck}"
+            continue
         if any(edit_miss(root, ch) for ch in chs[1:]):
             defer(f"a pin that has to move with it could not be edited in place ({why})")
             continue
@@ -1017,6 +1042,11 @@ def co_upgrade(plan: Plan, scan: ScanResult, fetcher: Fetcher, pins: dict, block
         fallback = [fb for fb in fallback if fb is not None]
         for ch in chs:
             claimed[(normalize_pypi(ch.package), ch.source)] = ch.target
+        # a pin this set moves may have been deferred on its own turn, before the set was found
+        covered = [b["entry"] for b in blocked for ch in chs
+                   if (b["comp"].source, b["comp"].name, b["comp"].version) == (ch.source, ch.package, ch.current)
+                   and versions.compare("PyPI", ch.target, b["target"]) >= 0]
+        plan.deferred[:] = [d for d in plan.deferred if not any(d is e for e in covered)]
         out.append({"changes": chs, "fallback": fallback, "why": why, "top": it["top"]})
     return out
 
@@ -1133,15 +1163,18 @@ def build_override_group(scan: ScanResult, fetcher: Fetcher, gid: str, source: s
     return g
 
 
-def couple_risky(risky: list, fetcher: Fetcher) -> list[tuple[list, str]]:
+def couple_risky(risky: list, fetcher: Fetcher, together) -> list[tuple[list, str]]:
     """Merge major upgrades that only work together.
 
     If upgrade A's target declares (PyPI requires_dist) a minimum for package B
     that B's current pin fails and B's planned target meets, A and B are
     applied and verified as one group. Applying A alone would just fail at
-    install time and teach us nothing.
+    install time and teach us nothing. Only upgrades in files that are installed together are merged.
     """
-    by_pkg = {normalize_pypi(r[0].package): i for i, r in enumerate(risky) if r[0].ecosystem == "PyPI"}
+    by_pkg: dict[str, list[int]] = {}
+    for i, r in enumerate(risky):
+        if r[0].ecosystem == "PyPI":
+            by_pkg.setdefault(normalize_pypi(r[0].package), []).append(i)
     parent = list(range(len(risky)))
     reasons: dict[int, list[str]] = {}
 
@@ -1151,16 +1184,18 @@ def couple_risky(risky: list, fetcher: Fetcher) -> list[tuple[list, str]]:
             i = parent[i]
         return i
 
+    def sources(i):
+        return {risky[k][0].source for k in range(len(risky)) if find(k) == i}
+
     for i, (ch, _, _) in enumerate(risky):
         if ch.ecosystem != "PyPI":
             continue
         for dep, spec in registry.pypi_requires_specs(fetcher, ch.package, ch.target).items():
-            j = by_pkg.get(dep)
-            if j is None or j == i or not spec:
-                continue
-            other = risky[j][0]
-            if not versions.pep440_satisfies(other.current, spec) and versions.pep440_satisfies(other.target, spec):
-                a, b = find(i), find(j)
+            for j in by_pkg.get(dep, []) if spec else []:
+                other, a, b = risky[j][0], find(i), find(j)
+                if versions.pep440_satisfies(other.current, spec) or not versions.pep440_satisfies(other.target, spec) \
+                        or not all(together(x, y) for x in sources(a) for y in sources(b)):
+                    continue
                 parent[b] = a
                 reasons.setdefault(a, []).append(f"{ch.package} {ch.target} requires {other.package}{spec}")
     groups: dict[int, list[int]] = {}

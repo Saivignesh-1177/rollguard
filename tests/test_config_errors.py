@@ -10,7 +10,7 @@ import time
 import unittest
 from pathlib import Path
 
-from rollguard import cli, config, gha
+from rollguard import cli, config, gha, versions
 
 DEEP = 200_000
 
@@ -119,7 +119,8 @@ class TheValues(Base):
         "retry": [[], 3], "retry.split": ["no"], "retry.max_attempts": [-1, 1.5, "8"], "retry.max_seconds": ["1", -1],
         "subprojects": [[], "web"], "subprojects.web": [[], "x", 3],
         "subprojects.web.test_command": ["npm test", [1]], "subprojects.web.install": ["no"],
-        "constraints": [[], "<3"], "constraints.requests": [3, [], "~=1", "<3\0"],
+        "constraints": [[], "<3"], "constraints.requests": [3, [], "~=1", "<3\0", ">=2.26,~=1", "~=1.2||x", ">=2.26,<" + "9" * 5000,
+                                                              "<2 || ^" + "9" * 5000, ">=2.26" + ",<99" * 225_000],
         "policy": [[], "x", 3], "policy.allow_major": ["false", 1, {}], "policy.co_upgrade_max": ["4", -1, 1.5, True],
         "ignore": ["CVE-2024-1", [1], {}, [None]],
     }
@@ -195,6 +196,41 @@ class TheValues(Base):
                 self.file.write_text(json.dumps(data), encoding="utf-8")
                 self.assertEqual(self.scan()[0], 0, data)
         self.assertGreater(loaded, 1000)
+
+
+class Constraints(Base):
+    def test_an_accepted_specifier_never_fails_later(self):
+        # proves: what load accepts can be held against any version when planning, wherever the odd part stands
+        rnd, accepted = random.Random(50), 0
+        bits = ["~=1", "~=1.2", ">=2.26", "<3", "==1.*", "^4", "~1", "x", "*", "1 - 2", ",", "||", " ", "-", "latest", "!=", "v", "9" * 40]
+        for _ in range(20_000):
+            spec = "".join(rnd.choice(bits) for _ in range(rnd.randint(1, 6)))
+            try:
+                config._constraints({"p": spec}, "constraints")
+            except config.ConfigError:
+                continue
+            accepted += 1
+            for v in ("0.0.1", "1.0.0", "1.2.3", "2.27.1", "4.17.21", "99", "1.0rc1", "2.0.0-beta.1", "odd"):
+                versions.pep440_satisfies(v, spec)
+                versions.npm_satisfies(v, spec)
+        self.assertGreater(accepted, 5000)
+
+    def test_plan_stops_on_one_line(self):
+        # proves: the file from the review ended `plan` in a traceback; now it names the setting
+        self.file.write_text('{"constraints": {"requests": ">=2.26,~=1"}}', encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main(["plan", str(self.root), "--offline", "--no-syft"])
+        self.assertEqual((code, err.getvalue().count("\n")), (2, 1))
+        self.assertIn("constraints", err.getvalue())
+
+
+    def test_a_range_no_settings_file_wrote_cannot_stop_the_plan(self):
+        # proves: `~=3` in a pyproject or in a package's own metadata is passed over; a valid clause next to it still counts
+        self.assertTrue(versions.pep440_satisfies("3.1", "~=3"))
+        self.assertFalse(versions.pep440_satisfies("3.1", "~=3,<3"))
+        self.assertTrue(versions.pep440_satisfies("3.1", "~=3.0"))
+        self.assertFalse(versions.pep440_satisfies("4.0", "~=3.0"))
 
 
 class TheAction(Base):

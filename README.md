@@ -100,7 +100,8 @@ apply installs dependencies and runs the project's tests, so use it on code you 
 
 The next step, from the same install, runs the whole loop on the demo:
 `rollguard apply examples/flask-app --offline --cache tests/fixtures/cache --no-syft --no-docker --no-git --out-dir out`.
-On my laptop it ended with:
+[docs/demo.txt](docs/demo.txt) records the same run from a clone in git mode
+(2026-12-17, my laptop). It ended like this, commit hashes left out:
 
 ```text
   G1 kept
@@ -112,7 +113,7 @@ On my laptop it ended with:
   G3 major upgrade pyjwt 1.7.1 -> 2.15.0: applied, verifying
   G3 kept
 rescanning the remediated workspace
-found 33, groups kept 3, applied unverified 0, rolled back 1, fixed 25, remaining 8, scan 1.08s, apply 208.58s
+found 33, groups kept 3, applied unverified 0, rolled back 1, fixed 25, remaining 8, scan 0.21s, apply 299.55s
 ```
 
 Rollguard is not on PyPI yet. Use the git URL above.
@@ -160,7 +161,7 @@ Stdlib only. Python 3.10+. No API keys.
 
 ## Results
 
-### Demo targets, full online runs
+### Demo targets, full runs
 
 I ran `python -m rollguard apply examples/<name> --out-dir docs/demo/<name>` on
 the three demo targets on 2026-12-07, online with an empty Rollguard cache, on a
@@ -351,8 +352,9 @@ own risky group of kind `dev-major`, after every other group:
   exercised by the test run itself; a linter or formatter the tests never
   call is not, so its upgrade passes untested.
 - Why it is still off by default: it is a major upgrade, and "nothing
-  imports it" is an import level check, not a call graph. A plugin loaded by
-  name or a command line tool called from a script is invisible to it.
+  imports it" is an import level check, not a call graph. The table below
+  lists the ways a package can run with no import that Rollguard looks for.
+  What it can still miss follows the table.
 - What protects you: the group is verified like any other. Install, tests,
   smoke check and behaviour probe run with the new version; a failure rolls
   it back and the same-major fallback, when there is one, is tried.
@@ -392,59 +394,102 @@ A package can also run with no import of its name. Each case below gives
 | how it is loaded | example | what Rollguard reads |
 |---|---|---|
 | a command or a setting in a file that is not source | `uvicorn` in a Kubernetes manifest, `flask run` in `Dockerfile.prod`, a preset in `.babelrc`, a builder in `angular.json` | every text file in the project except the ones listed below the table. A kind of file Rollguard does not know counts too. |
+| an import a compiler or bundler adds | Babel writes `require("@babel/runtime/...")`, TypeScript with `importHelpers` writes `tslib`, the JSX transform writes `react/jsx-runtime`, Parcel puts `crypto-browserify` in place of `crypto` | a fixed list of those packages, `COMPILER_IMPORTS` in [rollguard/reach.py](rollguard/reach.py): the source never shows the import, so one of them is never shown unused |
 | a driver behind a URL scheme or a backend path | `ENGINE: django.db.backends.postgresql`, `create_engine(os.environ["DATABASE_URL"])` load psycopg2; Sequelize loads `pg` | a fixed list of database, cache and broker drivers for PyPI and npm. The URL often exists only at run time, so a listed driver is never shown unused. |
 | a plugin behind an entry point | pytest loads every `pytest11` plugin by name | `entry_points.txt` of installed distributions; any group other than `console_scripts`, `gui_scripts` or one named after the distribution itself |
 | an npm plugin behind a short name | `extends: "airbnb"` loads eslint-config-airbnb; karma loads every `karma-*` it finds | the package's own name: one with `preset`, `plugin`, `config`, `loader`, `transform` or `reporter` as a word in it is never shown unused |
-| a command named unlike its package | `"build": "tsc"` runs typescript; `py.test` runs pytest | `bin` in `package-lock.json` (version 2 and 3), `console_scripts` in installed metadata. A `package.json` with no such lock next to it (a version 1 lock, a sub-project locked elsewhere) has no known commands, so nothing declared there is shown unused. |
+| a command named unlike its package | `"build": "tsc"` runs typescript; `py.test` runs pytest; `aws` runs awscli | `bin` in `package-lock.json` (version 2 and 3); in installed metadata, `console_scripts` and the script files `RECORD` lists. A `package.json` with no such lock next to it (a version 1 lock, a sub-project locked elsewhere) has no known commands, so nothing declared there is shown unused. |
 | an npm package named in the source | `client: 'acme-db'`, `res.render('index.ejs')`, `@import '~bootstrap/...'` | every name in JavaScript and TypeScript source, style sheets and templates, in a string or not |
 | an npm peer dependency | `react-dom`, which `next` loads and no package depends on | `peerDependencies` in the lock count as edges of the dependency graph |
 | an npm package installed under another name | `"lodash4": "npm:lodash@4"`, required as `lodash4` | the `name` of each lock entry against the folder it is installed in |
 | a package only one of those depends on | what psycopg, a plugin or `tsc` pulls in | the dependency graph |
 
-Files the scan does not search for names:
+Files the scan does not search for names (the exact patterns are `NOT_RUN_RE`,
+`NOT_RUN_DIRS`, `SECRET_RE`, `SECRET_DIRS` and `LOGIN_DIRS` in
+[rollguard/reach.py](rollguard/reach.py)):
 
 - Lists of dependencies, where every package is named whether used or not:
-  locks, `.txt`, requirements `.in` files, conda environments, `setup.cfg`,
-  SBOMs, and the dependency tables of `pyproject.toml`, `Pipfile` and
-  `package.json`. The scripts, tasks and tool settings next to those tables in
-  `package.json`, and the scripts and tasks in the other two, are searched.
-- Prose (`.md`, `.rst`, license files), tests, CI workflows and tox, pytest,
-  mypy and pre-commit settings: what they run is not the product.
-- Files that may hold secrets: `.env`, `.npmrc`, `.pypirc`, `.netrc` and key
-  files. They are never opened.
+  `.lock`, `.lockb`, `.lock.yaml`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`,
+  `npm-shrinkwrap.json`, `.txt`, requirements files such as `base.in`, conda
+  environments, `setup.cfg`, `poetry.toml`, `uv.toml`, `Cargo.toml`, SBOMs
+  (`bom.json`, `bom.xml`, `.cdx.json`, `.spdx.json`), and the dependency tables of
+  `pyproject.toml`, `Pipfile` and `package.json`. The scripts, tasks and tool
+  settings next to those tables in `package.json`, and the scripts and tasks
+  in the other two, are searched. `package-lock.json` is read for command
+  names and aliases only.
+- Rollguard's own files: `rollguard.json`, `evidence.json`, `.openvex.json`.
+- Prose, translations and patches: `.md`, `.rst`, `.adoc`, `.po`, `.pot`,
+  `.patch`, `.diff`, and `README`, `CHANGELOG`, `LICENSE` and the like with no
+  extension.
+- Tests, CI and developer tooling, because what they run is not the product:
+  `.github/`, `.circleci/`, `.gitlab/`, `.devcontainer/`, `.vscode/`,
+  `.idea/`, `.gitlab-ci.yml`, `.travis.yml`, `azure-pipelines.yml`,
+  `bitbucket-pipelines.yml`, `tox.ini`, `pytest.ini`, `mypy.ini`,
+  `.pre-commit-config.yaml`, `.readthedocs.yaml`, `mkdocs.yml`, `codecov.yml`,
+  `dependabot.yml`, `renovate.json`, `.coveragerc`, `.gitignore`,
+  `.gitattributes`. Python and JavaScript source in those folders is read.
+- Files that may hold secrets, which are never opened: `.env`, `prod.env`,
+  `.env.local`, `.env-prod`, `.envrc`, `.npmrc`, `.yarnrc`, `.yarnrc.yml`,
+  `.pypirc`, `pip.conf`, `pip.ini`, `.netrc`, `_netrc`, `.git-credentials`, `.pgpass`, `.htpasswd`,
+  `.dockercfg`, `.vault-pass`, `credentials.json`, `secrets.yaml`, `.tfvars`,
+  `.tfstate`, `service-account.json`, `id_rsa`, `.pem`, `.key`, `.ppk`, `.p12`, `.pfx`, `.jks`,
+  `.keystore`, `.kdbx`, `.keytab`, `.bak` copies of these, `.ssh/`, `.gnupg/`,
+  and the `config` file of `.aws`, `.kube` and `.docker`. A verdict that
+  nothing uses a package gives their number and names the first one.
 - Files over 2 MB that are not source. The verdict gives their number and
   names the first one.
 - `node_modules`, virtual environments, `dist` and `build`.
 
 A file or directory that cannot be read makes every unimported package
-`unknown`, and the verdict names it. `setup.py` and `noxfile.py` are source: a
+`unknown`, and the verdict names it. So does a link that leads out of the
+project or to one of the places listed above: it is not followed. The scan reads the directory it is given and
+nothing above it, so when a compose file or a Procfile in a parent folder
+starts the service, scan from that folder. `setup.py` and `noxfile.py` are source: a
 package named in a string there counts as named. An import of a submodule
 counts for the package (`google.protobuf.json_format` is protobuf).
 
 Runtime dependencies. A library the code imports can load another package
 for an optional feature with no mention of it anywhere in the project:
 Django's `ImageField` loads Pillow, FastAPI's form parsing loads
-python-multipart, `pandas.read_excel` loads openpyxl. No list closes that
-class, so a package the project declares for run time is never shown unused,
-and neither is a package only such a dependency needs. When nothing imports
-it the verdict is `unknown`, its major upgrade is planned as an ordinary
-risky group that the tests judge, and no `not_affected` statement is
-written. Only a development-only package, or one that only development-only
-packages need, can be `not-imported`. Development-only means:
+python-multipart, `pandas.read_excel` loads openpyxl. A compiler or bundler plugin outside the
+list in the table can add an import of its own in the same way. No list
+closes that class, so a package that may be needed at run time is not shown unused: when
+nothing imports it the verdict is `unknown`, its major upgrade is planned as
+an ordinary risky group that the tests judge, and no `not_affected`
+statement is written. Only a package that every declaration marks as
+development-only can be `not-imported`. Development-only means:
 
 - `devDependencies` in package.json and entries marked `dev` in
-  package-lock.json
-- `[project.optional-dependencies]` in pyproject.toml
+  package-lock.json, unless the project also names the package as a peer
+- an extra in `[project.optional-dependencies]` named for development work,
+  such as `dev` or `test`; any other extra is a feature used at run time
 - the `dev` category in a poetry.lock that records categories
 - a requirements file named for development work: `requirements-dev.txt`,
-  `dev-requirements.txt`, `requirements/test.txt` (the words dev, develop,
-  development, test, tests, testing, lint, ci and typing, set off by `-`, `_`
-  or `.`). A docs file does not count: a docs site can be deployed.
+  `dev-requirements.txt`, `requirements/test.txt`, unless a runtime
+  requirements file includes it
 
-A package declared both ways counts as a runtime dependency. Where the
-inventory does not say which entries are direct (a poetry.lock, a package
-only Syft found), every entry not marked development-only counts as one.
-uv.lock does not mark development groups, so every direct entry in it counts.
+Named for development work means one of the words dev, develop, development,
+test, tests, testing, lint, ci and typing, set off by `-`, `_` or `.`, and no
+word that says otherwise (`requirements-no-dev.txt`,
+`requirements-dev-and-prod.txt`). A docs file does not count: a docs site can
+be deployed. Every other entry counts as a runtime one, including all of a
+uv.lock, whose development groups Rollguard does not tell apart.
+
+Rollguard reads Python requirements from `requirements*.txt` and the files
+they include, `pyproject.toml`, `poetry.lock` and `uv.lock`. A pin in a
+development file proves little when the project also declares runtime needs
+somewhere else, so in these cases nothing in Python is shown unused:
+
+- no runtime requirement was found at all
+- a runtime requirement is anything but a name, versions and a marker: an
+  extra (`fastapi[standard]`), a URL, a local path, an archive
+- a runtime file includes one that is not there or is outside the project
+- next to any of these files, or in a folder above them, there is a Pipfile,
+  a conda `environment.yml`, or a `setup.py` or `setup.cfg` with requirements
+- a `pyproject.toml` has dynamic dependencies, or is a Poetry one with no
+  lock
+
+A runtime list under any other file name is not seen.
 
 Read a `not_affected` statement as "nothing imports or names it", which is
 what its impact statement says. A name set only in one of the files left out
@@ -639,7 +684,9 @@ moves in every file, in the same group. A base file can be installed with
 two files that are never installed with each other (`requirements.txt` with
 the dev file, and with the docs file). When the pins that would have to move
 sit in both, no single install can verify them as one group, so the set is
-not built: the fix is planned alone and its reason names the two files.
+not built: the fix is planned alone or deferred, and its reason names the two
+files. The same holds when a second file the set would edit is also installed
+with a pin that refuses the move; the reason then names that pin.
 
 The pass knows what the rest of the plan does. Blocked fixes are solved
 first, and a dependent that has to move is tried at the version the plan
