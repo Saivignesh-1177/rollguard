@@ -20,6 +20,8 @@
 #              its own package-lock.json); written to scan.include
 #   dev_major  true plans major upgrades of packages nothing imports (test runners, linters, build
 #              tools) in the dev-major lane; written to policy.dev_major
+#   transitive_major  true overrides transitive npm packages across a major line when no clean
+#              version exists in their own, one risky group per package.json; policy.transitive_major
 #   tools      lock file tools to pip install on the runner: uv, poetry
 #   retries    verification runs spent on splitting one failed group (default 8); retry.max_attempts
 # The second trial run left 462 of 549 advisories open. The opt-ins below are set where that run
@@ -137,6 +139,7 @@ candidates:
     test: '(cd allauth && "$PY" ../manage.py compilemessages >/dev/null) && "$PY" -m pytest -q -p no:cacheprovider --ds=tests.projects.regular.settings tests'
     include: examples/react-spa/frontend
     dev_major: true
+    transitive_major: true
     retries: 12
     why: Authentication library with partial pins; tests how unpinned lines are reported.
   - repo: jupyterhub/repo2docker

@@ -66,7 +66,7 @@ class Candidates(unittest.TestCase):
         rows = report.matrix(cands, "ACME/web, acme/cli")
         self.assertEqual([r["repo"] for r in rows], ["acme/web", "acme/cli"])
         self.assertEqual(set(rows[0]), {"repo", "ref", "path", "test", "slug", "python", "apt", "install", "include",
-                                        "dev_major", "tools", "retries"})
+                                        "dev_major", "tools", "retries", "transitive_major"})
         self.assertEqual((rows[0]["python"], rows[0]["apt"], rows[0]["install"]), ("3.12", "", "true"))
         self.assertEqual(rows[0]["slug"], "acme__web")
         self.assertEqual(len(report.matrix(cands)), 4)

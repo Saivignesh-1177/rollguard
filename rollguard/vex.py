@@ -38,8 +38,9 @@ def build(project: str, findings: list, apply_result=None, residual=None) -> dic
         for gr in apply_result.groups:
             if gr.outcome == "split":
                 continue   # its members follow as their own retried groups, kept or rolled back
-            for ch in gr.changes:
-                key = (ch["ecosystem"], ch["package"], ch["current"])
+            # an npm override moves several installed copies: its "current" joins their versions with commas
+            for ch, version in ((ch, v) for ch in gr.changes for v in ch["current"].split(",")):
+                key = (ch["ecosystem"], ch["package"], version)
                 if ch.get("lane") == "dev-major" and lane.get(key) != "kept":
                     lane[key] = gr.outcome if gr.outcome != "rolled-back" else f"rolled-back: {gr.reason}"
                     lane_ran[key] = [s["name"] for s in (gr.verification or {}).get("steps", []) if s.get("ok")]

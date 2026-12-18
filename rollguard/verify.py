@@ -352,9 +352,14 @@ class Verifier:
     def sublocks(self, changes) -> list[StepResult]:
         """Regenerate package-lock.json of every npm sub-project the changes edit, then run its tests.
 
+        An override at the root of a Node project goes through the same lock step, because npm exits 0
+        and leaves an old copy where another override or an alias names it; the root install and
+        tests follow in run().
+
         `npm install --package-lock-only --ignore-scripts` rewrites the lock from the edited
         package.json without creating node_modules and without running any lifecycle script. The new
-        lock must hold what the plan asked for, or the step fails and the group is rolled back. With
+        lock must hold what the plan asked for (for an override: no copy at another version), or the
+        step fails and the group is rolled back. With
         "subprojects": {"<dir>": {"test_command": [...]}} in rollguard.json the sub-project is then
         installed with `npm ci --ignore-scripts` and that command runs in its directory; without it
         nothing exercised the new lock and apply reports the group as applied, unverified.
@@ -362,7 +367,7 @@ class Verifier:
         self.sub_tested = set()
         by_dir: dict[str, list] = {}
         for ch in changes or []:
-            d = self.npm_dir(ch)
+            d = "." if self.kind == "node" and ch.mode == "override" and self.npm_dir(ch) is None else self.npm_dir(ch)
             if d is not None and (self.project / d / "package-lock.json").is_file():
                 by_dir.setdefault(d, []).append(ch)
         steps: list[StepResult] = []
@@ -386,7 +391,8 @@ class Verifier:
                     have.setdefault(c.name, set()).add(c.version)
             for ch in chs:
                 got = have.get(ch.package, set())
-                old = sorted(v for v in got if versions.compare("npm", v, ch.target) < 0)
+                old = sorted(v for v in got if versions.compare("npm", v, ch.target) < 0
+                             or (ch.mode == "override" and versions.compare("npm", v, ch.target) > 0))
                 if ch.mode == "override" and not old:
                     continue
                 if ch.mode != "override" and any(versions.compare("npm", v, ch.target) >= 0 for v in got):
@@ -395,6 +401,8 @@ class Verifier:
                 r.detail = (f"npm regenerated {lock} but left {ch.package} at {', '.join(old) or 'no version'} "
                             f"instead of {ch.target}")
                 return steps
+            if self.kind == "node" and d == ".":
+                continue    # the root install and tests in run() exercise this lock
             sub = self.sub_config(d)
             argv = sub.get("test_command")
             if not argv:
