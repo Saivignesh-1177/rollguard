@@ -337,15 +337,48 @@ class RuntimeDeclarations(Base):
             "dynamic dependencies": {**dev, **run, "pyproject.toml": '[project]\ndynamic = ["version", "dependencies"]\n'},
             "a Pipfile": {**dev, **run, "Pipfile": "[packages]\nother = '*'\n"},
             "a runtime requirement given as a URL": {**dev, "requirements.txt": "used==1.0\nother @ https://example.org/other.zip\n"},
-            "the same in pyproject.toml": {**dev, "pyproject.toml": '[project]\ndependencies = ["used==1.0", "other @ https://example.org/o.zip"]\n'},
+            "an extra of a runtime dependency": {**dev, "pyproject.toml": '[project]\ndependencies = ["used[standard]>=1.0"]\n'},
+            "the same in requirements.txt": {**dev, "requirements.txt": "used[standard]\n"},
+            "an include that is not found": {**dev, "requirements.txt": 'used==1.0\n-r "requirements-dev.txt"\n'},
+            "a conda environment": {**dev, **run, "environment.yml": "dependencies:\n  - other\n"},
+            "a URL in pyproject.toml": {**dev, "pyproject.toml": '[project]\ndependencies = ["used==1.0", "other @ https://example.org/o.zip"]\n'},
         }
+        for line in ("./vendor/lib", "-e ./lib", "--editable=../lib", "wheels/lib-1.0-py3-none-any.whl", "lib-1.0-py3-none-any.whl",
+                     "lib-1.0.tar.gz", "lib@file:vendor/lib", "lib @ file:///x", "used [a]", "used[a]==1.0", "-r .", "-r C:/x.txt",
+                     "git+https://example.org/x", "${LIB}", "$LIB"):
+            cases["requirement " + line] = {**dev, "requirements.txt": "used==1.0\n" + line + "\n"}
+            if not line.startswith("-"):
+                cases["entry " + line] = {**dev, "pyproject.toml": f'[project]\ndependencies = ["used==1.0", " {line}"]\n'}
+        cases["an extra in a development file the runtime one includes"] = {
+            "requirements.txt": "used==1.0\n-r requirements-ci.txt\n", "requirements-ci.txt": "other[a]==1.0\n", **dev}
+        for text in ('project = { dependencies = ["other"] }\n', '[project]\n"dynamic" = [ # [x]\n  "dependencies",\n]\n'):
+            cases["pyproject " + text] = {**dev, **run, "pyproject.toml": text}
         for why, files in cases.items():
             with self.subTest(why):
                 self.assertEqual(self.outcome("quietlib", files), "unknown")
 
+    def test_an_extra_one_level_down_is_followed(self):
+        # proves: fastapi-cli requires uvicorn[standard], which brings pyyaml; the graph has that edge, and only then
+        meta = {"fastapi-cli": ["uvicorn[standard]>=0.15", "typer; extra == 'new'"],
+                "uvicorn": ["click", 'pyyaml>=5.1; extra == "standard"', "uvicorn[standard]; extra == 'all'"],
+                "click": [], "pyyaml": [], "loop": ["loop[a]"], "other": ["uvicorn[All]"]}
+
+        class Pypi:
+            def json(self, url, shape=None):
+                return {"info": {"requires_dist": meta[url.split("/")[4]]}}
+
+        def graph(*names):
+            return registry.pypi_parent_graph(Pypi(), [sbom.Component(n, "1.0", "PyPI", "requirements.txt") for n in names])
+        self.assertEqual(graph("uvicorn", "fastapi-cli", "pyyaml"),
+                         ({"uvicorn": {"fastapi-cli"}, "click": {"uvicorn"}, "pyyaml": {"uvicorn"}}, True))
+        self.assertEqual(graph("uvicorn", "pyyaml"), ({"click": {"uvicorn"}}, True))
+        self.assertEqual(graph("uvicorn", "other")[0]["pyyaml"], {"uvicorn"})
+        self.assertEqual(graph("loop"), ({}, True))
+
     def test_what_does_not_hide_a_runtime_declaration(self):
         # an index address, a URL in project metadata and a setup.cfg for flake8 are not dependencies
-        files = {"requirements.txt": "--extra-index-url https://example.org/simple\n# see https://example.org\nused==1.0\n",
+        files = {"requirements.txt": "--extra-index-url https://example.org/simple\n-i https://example.org/s\n# see https://example.org\n"
+                 "used==1.0 \\\n    --hash=sha256:aa\nUsed.Two (>=1.0, <2) ; python_version >= '3.8'  # note\nused-3\n-c limits.txt\n",
                  "requirements-dev.txt": "quietlib==1.0\n", "setup.cfg": "[flake8]\nmax-line-length = 100\n",
                  "pyproject.toml": '[project]\ndependencies = ["used==1.0"]\n[project.urls]\nhome = "https://example.org"\n'}
         self.assertEqual(self.outcome("quietlib", files), "not-imported")
@@ -359,6 +392,8 @@ class RuntimeDeclarations(Base):
             "a peer": ({"peerDependencies": {"quietlib": "1"}}, {"node_modules/quietlib": {"peer": True, **pkg}}),
             "a peer also listed for development": ({"peerDependencies": {"quietlib": "1"}, "devDependencies": {"quietlib": "1"}},
                                                    {"node_modules/quietlib": {"dev": True, **pkg}}),
+            "a peer under another name, also for development": ({"peerDependencies": {"q": "npm:quietlib@1"}},
+                                                               {"node_modules/q": {"name": "quietlib", "dev": True, **pkg}}),
             "declared by nobody": ({}, {"node_modules/quietlib": pkg}),
             "two copies, one for development": ({"dependencies": {"used": "1"}}, {
                 "node_modules/a/node_modules/quietlib": {"dev": True, **pkg}, "node_modules/b/node_modules/quietlib": pkg}),
@@ -370,8 +405,26 @@ class RuntimeDeclarations(Base):
             {"devDependencies": {"quietlib": "1"}}, {**used, "node_modules/quietlib": {"dev": True, **pkg}})}), "not-imported")
 
     def test_a_lock_entry_of_an_odd_shape_is_skipped(self):
-        self.files({"package-lock.json": self.lock({}, {"node_modules/a": 7, "node_modules/b": {"version": "1.0.0"}})})
+        self.files({"package-lock.json": self.lock({}, {"node_modules/a": 7, "node_modules/c": {"name": 5},
+                                                             "node_modules/d": {"version": 5}, "node_modules/b": {"version": "1.0.0"}})})
         self.assertEqual([c.name for c in sbom.inventory(self.root, use_syft=False)], ["b"])
+
+    def test_a_file_of_blank_lines_is_read_in_linear_time(self):
+        self.files({"requirements.txt": "used==1.0\n" + (" " * 200 + "\n") * 20_000, "requirements-dev.txt": "quietlib==1.0\n"})
+        t = time.perf_counter()
+        sbom.inventory(self.root, use_syft=False)
+        self.assertLess(time.perf_counter() - t, 5)
+
+    def test_a_hostile_manifest_does_not_stall_the_scan(self):
+        # proves: one line repeated to 100 KB is read in linear time, whatever the line
+        for line in ("dynamic = [", "dynamic = ['a',", "project", "[project", '"', "a" * 5000, "a[", "a (", "a ;", "-r x", "-r requirements.txt", "[tool.poetry"):
+            body = (line + "\n") * (100_000 // (len(line) + 1))
+            for files in ({"pyproject.toml": body, "requirements.txt": "used==1.0\n"}, {"requirements.txt": "used==1.0\n" + body}):
+                with self.subTest(line[:20], file=list(files)[0]):
+                    self.files(files)
+                    t = time.perf_counter()
+                    sbom.inventory(self.root, use_syft=False)
+                    self.assertLess(time.perf_counter() - t, 5)
 
     def test_random_layouts_never_show_a_runtime_declaration_unused(self):
         # proves: wherever else it is also declared, one runtime declaration of a package is enough
