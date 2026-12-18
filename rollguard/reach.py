@@ -19,7 +19,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .sbom import SKIP_DIRS, Component, normalize_pypi
+from .sbom import SKIP_DIRS, Component, dev_name, normalize_pypi
 
 # distribution name -> import names, used when no installed metadata says otherwise. A name missing
 # here and from the metadata is unknown, never guessed: a wrong guess would turn into a false
@@ -581,7 +581,7 @@ class Reach:
 
 
 def assess(c: Component, idx: ImportIndex, parents_of: dict[str, set[str]], symbols: list[str] | None = None,
-           graph_known: bool = True) -> Reach:
+           graph_known: bool = True, runtime: set[str] | None = None) -> Reach:
     if c.kind in ("base-image", "os-package"):
         return Reach("unknown", "operating system package in the container image; import scanning does not apply")
     if c.ecosystem not in ("PyPI", "npm"):
@@ -655,6 +655,15 @@ def assess(c: Component, idx: ImportIndex, parents_of: dict[str, set[str]], symb
     if dyn := idx.dynamic.get(c.ecosystem):
         return Reach("unknown", f"import use could not be established: first-party code imports by a computed name at "
                                 f"{dyn[0]}, so no package can be shown unused", dyn[:3])
+    # an imported library can load a declared runtime dependency itself for an optional feature (Pillow for a
+    # Django ImageField); only a development-only package, or one that only such packages need, is shown unused
+    if needed := next((m for m in chain if _k(m) in (runtime or ())), None):
+        src = Path(needed.source)
+        declared = src.suffix == ".txt" and not dev_name(src.stem)
+        what = "is declared as a runtime dependency" if declared else "is not shown to be needed for development only"
+        return Reach("unknown", f"import use could not be established: {needed.name} {what}, "
+                                "and a library the code imports can load it for an optional feature without the "
+                                "code naming it")
     if idx.unread:
         return Reach("unknown", f"import use could not be established: {idx.unread[0]} could not be read, and it may name "
                                 f"{c.name}", idx.unread[:3])
@@ -671,3 +680,12 @@ def _first(label: str, files: list[str]) -> str:
 
 def _k(c: Component) -> str:
     return normalize_pypi(c.name) if c.ecosystem == "PyPI" else c.name
+
+
+def runtime_keys(comps: list[Component], ecosystem: str) -> set[str]:
+    """The packages that may be needed at run time, for `assess`: every entry not marked development-only.
+
+    An entry that is not direct counts too: an extra (fastapi[standard]), an npm alias or a peer brings in a
+    package that no dependency list names as such. A uv.lock entry always counts; its groups are not read.
+    """
+    return {_k(c) for c in comps if c.ecosystem == ecosystem and not c.dev}

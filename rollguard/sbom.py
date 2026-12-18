@@ -86,19 +86,41 @@ def normalize_pypi(name: str) -> str:
 _REQ = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*([^;#]*)")
 
 
-def parse_requirements(path: Path, root: Path, seen: set | None = None) -> list[Component]:
+_DEV_WORDS = {"dev", "develop", "development", "test", "tests", "testing", "lint", "ci", "typing"}
+_NOT_DEV_WORDS = {"no", "non", "not", "without", "and", "prod", "production", "runtime", "main", "base", "common", "all"}
+
+
+def dev_name(name: str) -> bool:
+    """Whether a requirements file or an extra is named for development work only.
+
+    requirements-dev, dev-requirements and test are; requirements-no-dev and requirements-dev-and-prod are not.
+    """
+    words = set(re.split(r"[-_.]+", name.lower()))
+    return bool(words & _DEV_WORDS) and not words & _NOT_DEV_WORDS
+
+
+_INCLUDE = re.compile(r"(?:-r\s*|--requirement(?:\s+|\s*=\s*))(\S.*)")
+
+
+def parse_requirements(path: Path, root: Path, seen: set | None = None, runtime: bool = False) -> list[Component]:
+    """Components of a requirements file and the files it includes. runtime: a runtime file includes this one."""
     seen = seen if seen is not None else set()
-    if path.resolve() in seen or not path.exists():
+    if path in seen:      # before the checks that read the disk: a file can repeat one include thousands of times
         return []
-    seen.add(path.resolve())
+    seen.add(path)
+    real = path.resolve()
+    if real in seen and real != path or not path.is_file() or not path.is_relative_to(root):
+        return []
+    seen.add(real)
     out: list[Component] = []
     rel = path.relative_to(root).as_posix()
+    dev = not runtime and dev_name(path.stem)
     for i, raw in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
         line = raw.split(" #", 1)[0].strip()
         if not line or line.startswith("#"):
             continue
-        if line.startswith(("-r ", "--requirement ")):
-            out += parse_requirements(path.parent / line.split(None, 1)[1].strip(), root, seen)
+        if inc := _INCLUDE.match(line):
+            out += parse_requirements(path.parent / inc.group(1), root, seen, not dev)
             continue
         if line.startswith("-") or "://" in line or line.startswith("."):
             continue
@@ -108,7 +130,7 @@ def parse_requirements(path: Path, root: Path, seen: set | None = None) -> list[
         name, spec = m.group(1), m.group(3).strip()
         pin = re.fullmatch(r"===?\s*([^\s,*]+)", spec)
         out.append(Component(name=name, version=pin.group(1) if pin else None, ecosystem="PyPI",
-                             source=rel, spec=spec, line=i))
+                             source=rel, spec=spec, line=i, dev=dev))
     return out
 
 
@@ -150,7 +172,7 @@ def _pep508(entry: str, rel: str, line: int, dev: bool) -> Component | None:
 
 
 def pyproject_entries(path: Path) -> list[tuple[int, str, bool]]:
-    """(line, requirement string, optional?) for each PEP 621 dependency in a pyproject.toml.
+    """(line, requirement string, in an extra named for development?) for each PEP 621 dependency in a pyproject.toml.
 
     Reads [project] dependencies and [project.optional-dependencies] with a line parser,
     so Python 3.10 works without tomllib. The line is the one the string starts on.
@@ -170,7 +192,7 @@ def pyproject_entries(path: Path) -> list[tuple[int, str, bool]]:
             if table == "project" and m.group(2) == "dependencies":
                 dev = False
             elif table == "project.optional-dependencies":
-                dev = True
+                dev = dev_name(m.group(2))    # any other extra is a feature the package offers at run time
             else:
                 continue
             in_array = True
@@ -183,7 +205,7 @@ def pyproject_entries(path: Path) -> list[tuple[int, str, bool]]:
 
 
 def parse_pyproject(path: Path, root: Path) -> list[Component]:
-    """Components for PEP 621 dependencies. Optional dependency groups are reported with dev=True."""
+    """Components for PEP 621 dependencies. Those of an extra named for development get dev=True."""
     rel = path.relative_to(root).as_posix()
     return [c for c in (_pep508(entry, rel, line, dev) for line, entry, dev in pyproject_entries(path)) if c]
 
@@ -272,10 +294,14 @@ def parse_package_lock(path: Path, root: Path) -> list[Component]:
     rel = path.relative_to(root).as_posix()
     out: list[Component] = []
     pkgs = data.get("packages")
-    if pkgs:
+    if isinstance(pkgs, dict) and pkgs:
+        pkgs = {p: meta for p, meta in pkgs.items() if isinstance(meta, dict)
+                and all(isinstance(meta.get(k), (str, type(None))) for k in ("name", "version"))}
         root_entry = pkgs.get("", {})
         direct = {**_deps(root_entry, "dependencies"), **_deps(root_entry, "optionalDependencies")}
         dev_direct = _deps(root_entry, "devDependencies")
+        # a library lists its peers under devDependencies too, and npm then marks them dev
+        peers = _deps(root_entry, "peerDependencies")
         # parents: which installed package depends on which name
         dependents: dict[str, list[str]] = {}
         for p, meta in pkgs.items():
@@ -295,7 +321,8 @@ def parse_package_lock(path: Path, root: Path) -> list[Component]:
             is_direct = top and (name in direct or name in dev_direct)
             out.append(Component(
                 name=name, version=meta.get("version"), ecosystem="npm", source=rel,
-                direct=is_direct, dev=bool(meta.get("dev")),
+                direct=is_direct, dev=bool(meta.get("dev")) and not (
+                    top and {name, p.rsplit("node_modules/", 1)[-1]} & {*peers, *direct}),
                 spec=direct.get(name) or dev_direct.get(name) or "",
                 # a package installed under another name ("lodash4": "npm:lodash@4") is depended on by that name
                 parents=sorted({*dependents.get(name, []), *dependents.get(p.rsplit("node_modules/", 1)[-1], [])}),
@@ -479,12 +506,17 @@ def inventory(root: Path, use_syft: bool | None = None, scope: dict | None = Non
             comps += parse_go_mod(p, root)
         else:
             comps += parse_dockerfile(p, root)
+    if _unread_runtime(root, files, comps):
+        for c in comps:
+            if c.ecosystem == "PyPI":
+                c.dev = False
     if use_syft is not False and shutil.which("syft"):
         comps = merge(comps, syft_inventory(root, sorted(excluded)))
     # de-duplicate (requirements.txt -r includes can repeat a line)
     uniq: dict[str, Component] = {}
     for c in comps:
         first = uniq.setdefault(c.key, c)
+        first.dev = first.dev and c.dev    # one runtime declaration makes it a runtime dependency
         if first is not c and Path(c.source).name == "pyproject.toml" and c.line != first.line:
             # the same pin twice in one pyproject.toml: one component, both lines edited together
             first.also_declared.append({"source": c.source, "line": c.line})
@@ -492,6 +524,64 @@ def inventory(root: Path, use_syft: bool | None = None, scope: dict | None = Non
     from . import sources
     sources.link(root, out)
     return out
+
+
+# A package, versions, a marker: a requirement that says no more than this brings in nothing the metadata does not list.
+# An extra (fastapi[standard]), a URL, a path, an archive or any other spelling may, so those are not plain.
+_PLAIN = re.compile(r"[A-Za-z0-9][\w.-]*\s*(?:\(?[<>=!~][^;@\[]*)?(?:;.*)?")
+_ARCHIVE = re.compile(r"\.(?:whl|zip|tgz|tar|gz|bz2|xz)$", re.I)
+
+
+def _plain(req: str) -> bool:
+    req = req.strip()
+    return bool(_PLAIN.fullmatch(req)) and not _ARCHIVE.search(req.split(";")[0].strip())
+
+
+def _all_plain(p: Path, root: Path, seen: set) -> bool:
+    """Whether a requirements file and those it includes hold plain requirements only, every one of them read."""
+    if p.resolve() in seen:
+        return True
+    seen.add(p.resolve())
+    for raw in dict.fromkeys(p.read_text(encoding="utf-8", errors="replace").splitlines()):
+        line = raw.split(" #", 1)[0].strip()
+        if inc := _INCLUDE.match(line):
+            to = p.parent / inc.group(1)
+            if not to.is_file() or not to.is_relative_to(root) or not _all_plain(to, root, seen):
+                return False
+        elif line.startswith(("-e", "--editable")) or line and line[0] not in "#-" and not _plain(line):
+            return False
+    return True
+
+
+def _outside_project_table(text: str) -> bool:
+    """Whether a pyproject.toml names its dependencies where the line parser does not look."""
+    return bool("tool.poetry" in text or re.search(r"""^[ \t]*["']?project["']?[ \t]*[.=]""", text, re.M)
+                or re.search(r"""^[ \t]*["']?dynamic["']?[ \t]*=""", text, re.M) and re.search(r"""["']dependencies["']""", text))
+
+
+def _unread_runtime(root: Path, files: list[Path], comps: list[Component]) -> bool:
+    """Whether the project may have Python runtime dependencies that the inventory does not read.
+
+    Then a pin in requirements-dev.txt may be a runtime dependency too, and none is taken as development-only.
+    """
+    if not any(c.ecosystem == "PyPI" and not c.dev for c in comps):
+        return True
+    for p in {*files, *(root / c.source for c in comps if c.ecosystem == "PyPI")}:
+        if p.suffix == ".txt" and not dev_name(p.stem) and p.is_file() and not _all_plain(p, root, set()):
+            return True
+    for d in {a for p in files for a in p.parents if a == root or root in a.parents}:
+        def text(name: str) -> str:
+            return (d / name).read_text(encoding="utf-8", errors="replace") if (d / name).is_file() else ""
+        if re.search(r"requires|\*\*", text("setup.py")) or "install_requires" in text("setup.cfg") \
+                or any((d / n).is_file() for n in ("Pipfile", "environment.yml", "environment.yaml")):
+            return True
+        if (d / "poetry.lock").is_file() or (d / "uv.lock").is_file():
+            continue    # the lock holds what its pyproject.toml declares
+        project = text("pyproject.toml")
+        if project and (_outside_project_table(project)
+                        or any(not dev and not _plain(entry) for _, entry, dev in pyproject_entries(d / "pyproject.toml"))):
+            return True
+    return False
 
 
 def fold_pyproject_pins(comps: list[Component]) -> list[Component]:
@@ -512,6 +602,7 @@ def fold_pyproject_pins(comps: list[Component]) -> list[Component]:
             twin = reqs.get((Path(c.source).parent.as_posix(), normalize_pypi(c.name), c.version))
             if twin is not None:
                 twin.also_declared.append({"source": c.source, "line": c.line})
+                twin.dev = twin.dev and c.dev    # one runtime declaration makes it a runtime dependency
                 continue
         out.append(c)
     return out
