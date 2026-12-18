@@ -42,20 +42,24 @@ def pypi_versions(f: Fetcher, name: str) -> list[str] | None:
             if files and not all(x.get("yanked") for x in files)]
 
 
-def pypi_requires(f: Fetcher, name: str, version: str) -> list[str] | None:
+def pypi_requires(f: Fetcher, name: str, version: str | None, extras: set[str]) -> dict[str, set[str]] | None:
+    """{dependency: extras asked of it} for name==version (None: the latest release) installed with `extras`."""
     try:
-        data = f.json(f"https://pypi.org/pypi/{normalize_pypi(name)}/{quote(version)}/json", shape=_shape_pypi)
+        data = f.json(f"https://pypi.org/pypi/{normalize_pypi(name)}/" + (f"{quote(version)}/json" if version else "json"),
+                      shape=_shape_pypi)
     except _ERR:
         return None
     if not data:
         return None
-    out = []
+    out: dict[str, set[str]] = {}
     for req in data.get("info", {}).get("requires_dist") or []:
-        if "extra ==" in req.replace("extra==", "extra =="):
+        only = {normalize_pypi(x) for x in re.findall(r"""extra\s*==\s*["']([^"']+)""", req)}
+        if only and not only & extras:
             continue
-        m = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)", req)
+        m = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?", req)
         if m:
-            out.append(normalize_pypi(m.group(1)))
+            out.setdefault(normalize_pypi(m.group(1)), set()).update(
+                normalize_pypi(x.strip()) for x in (m.group(2) or "").split(",") if x.strip())
     return out
 
 
@@ -95,41 +99,26 @@ def pypi_parent_graph(f: Fetcher, comps: list[Component]) -> tuple[dict[str, set
     complete = True
     pinned = {normalize_pypi(c.name): c.version for c in comps if c.ecosystem == "PyPI"}
     queue = [(n, v, 0) for n, v in pinned.items()]
-    seen = set()
+    extras: dict[str, set[str]] = {}    # what the packages read so far ask of each one (uvicorn[standard])
+    seen: dict[str, set[str]] = {}      # name -> the extras it was read with
     while queue:
         name, version, depth = queue.pop(0)
-        if name in seen:
+        want = set(extras.get(name, ()))
+        if name in seen and want <= seen[name]:
             continue
-        seen.add(name)
-        if version:
-            reqs = pypi_requires(f, name, version)
-        else:  # undeclared transitive package: use the latest release's metadata
-            reqs = _pypi_latest_requires(f, name)
+        seen[name] = want
+        # an undeclared transitive package has no version here: the latest release's metadata stands in
+        reqs = pypi_requires(f, name, version, want)
         if reqs is None:
             complete = False
             continue
-        for r in reqs:
-            parents.setdefault(r, set()).add(name)
-            if depth < 4 and r not in seen:
+        for r, asked in reqs.items():
+            if r != name:       # a package's own extra can name another one of its extras: app[all] -> app[a,b]
+                parents.setdefault(r, set()).add(name)
+            extras.setdefault(r, set()).update(asked)
+            if depth < 4 and not (r in seen and extras[r] <= seen[r]):
                 queue.append((r, pinned.get(r), depth + 1))
     return parents, complete
-
-
-def _pypi_latest_requires(f: Fetcher, name: str) -> list[str] | None:
-    try:
-        data = f.json(f"https://pypi.org/pypi/{normalize_pypi(name)}/json", shape=_shape_pypi)
-    except _ERR:
-        return None
-    if not data:
-        return None
-    out = []
-    for req in data.get("info", {}).get("requires_dist") or []:
-        if "extra ==" in req.replace("extra==", "extra =="):
-            continue
-        m = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)", req)
-        if m:
-            out.append(normalize_pypi(m.group(1)))
-    return out
 
 
 def npm_parent_graph(comps: list[Component]) -> dict[str, set[str]]:
